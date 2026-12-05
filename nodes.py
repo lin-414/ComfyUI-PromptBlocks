@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -808,7 +809,60 @@ def register_routes() -> bool:
             items = core.search_zh(q, limit=limit)
             return web.json_response({"items": items})
 
+        @routes.get("/prompt_blocks/browse")
+        async def _pb_browse(request: Any) -> Any:
+            q = request.rel_url.query.get("q", "")
+            cat = request.rel_url.query.get("cat", "")
+            scope = request.rel_url.query.get("scope", "common")
+            raw_offset = request.rel_url.query.get("offset", "0")
+            raw_limit = request.rel_url.query.get("limit", "100")
+            try:
+                offset = max(0, int(raw_offset))
+            except ValueError:
+                offset = 0
+            try:
+                limit = max(1, min(200, int(raw_limit)))
+            except ValueError:
+                limit = 100
+            result = await asyncio.to_thread(core.browse_tags, q, cat, offset, limit, scope)
+            return web.json_response(result)
+
+        @routes.post("/prompt_blocks/refresh")
+        async def _pb_refresh(request: Any) -> Any:
+            try:
+                await asyncio.to_thread(core.reload_library)
+            except Exception:
+                pass
+
+            def _prewarm_after_refresh() -> None:
+                try:
+                    core.get_default_dict().browse_categories(scope="all")
+                except Exception:
+                    pass
+
+            try:
+                import threading
+
+                threading.Thread(target=_prewarm_after_refresh, name="prompt-blocks-browse-refresh", daemon=True).start()
+            except Exception:
+                pass
+            return web.json_response({"ok": True})
+
         _ROUTES_REGISTERED = True
+
+        # 后台预建词库浏览索引，避免第一次点击“词库”时等待约 3 秒。
+        try:
+            import threading
+
+            def _pb_prewarm_browse() -> None:
+                try:
+                    core.get_default_dict().browse_categories()
+                except Exception:
+                    pass
+
+            threading.Thread(target=_pb_prewarm_browse, name="prompt-blocks-browse-prewarm", daemon=True).start()
+        except Exception:
+            pass
         return True
     except Exception as exc:
         logger.warning("Failed to register PromptBlocks routes: %s", exc)

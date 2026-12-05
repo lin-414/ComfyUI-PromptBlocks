@@ -17,7 +17,7 @@ import shutil
 import threading
 import time
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 try:
     from . import categorize
@@ -68,6 +68,11 @@ class TagDict:
         self._zh_exact_to_en: Dict[str, str] = {}
         # (en_orig, zh_orig, zh_lower)
         self._rows: List[Tuple[str, str, str]] = []
+        # 词库浏览缓存（懒加载）：(en, zh, cat) + 常用/全量分类索引
+        self._browse_rows: Optional[List[Tuple[str, str, str]]] = None
+        self._browse_counts: Dict[str, Dict[str, int]] = {}
+        self._browse_by_cat: Dict[str, Dict[str, List[int]]] = {}
+        self._browse_lock = threading.RLock()
 
     def ensure_loaded(self) -> None:
         if self._loaded:
@@ -169,6 +174,118 @@ class TagDict:
             exact.insert(0, {"en": ZH_ALIASES[ql], "zh": q.strip()})
         merged = exact + prefix + contains
         return merged[:limit]
+
+    def invalidate_browse_cache(self) -> None:
+        """清空词库浏览缓存；用户改分类后调用，下次浏览时重建。"""
+        with self._browse_lock:
+            self._browse_rows = None
+            self._browse_counts = {}
+            self._browse_by_cat = {}
+
+    @staticmethod
+    def _scope_key(scope: str) -> str:
+        return "common" if str(scope or "common").strip().lower() == "common" else "all"
+
+    def _build_browse_index(self) -> None:
+        """构建带分类的词库浏览索引（首次约 3 秒，之后走缓存）。"""
+        if self._browse_rows is not None:
+            return
+        with self._browse_lock:
+            if self._browse_rows is not None:
+                return
+            self.ensure_loaded()
+            table = categorize.get_default_table()
+            cache = get_default_cache()
+            rows: List[Tuple[str, str, str]] = []
+            counts: Dict[str, Dict[str, int]] = {"common": {}, "all": {}}
+            by_cat: Dict[str, Dict[str, List[int]]] = {"common": {}, "all": {}}
+            for idx, (en, zh, _zh_low) in enumerate(self._rows):
+                cat = lookup_cat_one(en, table=table, cache=cache) or ""
+                rows.append((en, zh, cat))
+                for scope in ("all", "common"):
+                    if scope == "common" and idx >= COMMON_ROWS:
+                        continue
+                    bucket = counts[scope]
+                    bucket[cat] = bucket.get(cat, 0) + 1
+                    by_cat[scope].setdefault(cat or "__uncategorized__", []).append(idx)
+            self._browse_rows = rows
+            self._browse_counts = counts
+            self._browse_by_cat = by_cat
+
+    def browse_categories(self, scope: str = "common") -> List[Dict[str, Any]]:
+        """返回当前范围（常用/全部）的分类筛选标签及数量。"""
+        self._build_browse_index()
+        scope_key = self._scope_key(scope)
+        rows = self._browse_rows or []
+        total = min(COMMON_ROWS, len(rows)) if scope_key == "common" else len(rows)
+        counts = self._browse_counts.get(scope_key, {})
+        items: List[Dict[str, Any]] = [{"key": "", "label": "全部", "count": total}]
+        for key in categorize.CATEGORIES:
+            count = counts.get(key, 0)
+            if count:
+                items.append({"key": key, "label": categorize.CATEGORY_ZH.get(key, key), "count": count})
+        if scope_key == "all":
+            items.append({"key": "__uncategorized__", "label": "未分类", "count": counts.get("", 0)})
+        return items
+
+    @staticmethod
+    def _normalize_query(q: str) -> str:
+        """搜索词归一化：小写、下划线/连字符转空格、折叠空白。"""
+        s = str(q or "").strip().lower()
+        s = s.replace("_", " ").replace("-", " ")
+        return _WS_RE.sub(" ", s).strip()
+
+    def browse(
+        self,
+        q: str = "",
+        cat: str = "",
+        offset: int = 0,
+        limit: int = 100,
+        scope: str = "common",
+    ) -> Dict[str, Any]:
+        """按中文/英文搜索并按分类分页浏览词库；常用范围默认只取前 COMMON_ROWS 条。"""
+        self._build_browse_index()
+        rows = self._browse_rows or []
+        scope_key = self._scope_key(scope)
+        if offset < 0:
+            offset = 0
+        limit = max(1, min(int(limit), 200))
+        cat_key = "__uncategorized__" if cat == "__uncategorized__" else cat
+        default_total = min(COMMON_ROWS, len(rows)) if scope_key == "common" else len(rows)
+        indices = self._browse_by_cat.get(scope_key, {}).get(cat_key, []) if cat_key else range(default_total)
+        ql = self._normalize_query(q)
+        if ql:
+            ranked: List[Tuple[int, int]] = []
+            for idx in indices:
+                en, zh, _cat = rows[idx]
+                en_l = en.lower()
+                zh_l = zh.lower()
+                if ql == en_l or ql == zh_l:
+                    rank = 0
+                elif en_l.startswith(ql) or zh_l.startswith(ql):
+                    rank = 1
+                elif ql in en_l or ql in zh_l:
+                    rank = 2
+                else:
+                    continue
+                # 行号即使用量排序：用行号做基础分，只给精确/前缀少量加权，
+                # 避免冷门精确词压过常用词（例如“女孩”不应先出 td girl）。
+                penalty = 0 if rank == 0 else 400 if rank == 1 else 900
+                ranked.append((idx + penalty, idx))
+            ranked.sort(key=lambda item: (item[0], item[1]))
+            total = len(ranked)
+            page = [rows[idx] for _score, idx in ranked[offset : offset + limit]]
+        else:
+            total = len(indices)
+            page = [rows[idx] for idx in indices[offset : offset + limit]]
+        return {
+            "items": [{"en": en, "zh": zh, "cat": cat} for en, zh, cat in page],
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "scope": scope_key,
+            "has_more": offset + len(page) < total,
+        }
 
 
 def resolve_cache_path(pkg_dir: Optional[Path] = None) -> Path:
@@ -470,6 +587,18 @@ def get_default_cache() -> TranslationCache:
         return _default_cache
 
 
+def reload_library() -> bool:
+    """重新加载 tags.tsv / categories.tsv（下次访问时重建词库和分类索引）。"""
+    global _default_dict
+    with _singleton_lock:
+        _default_dict = None
+    try:
+        categorize.reset_default_table()
+    except Exception:
+        pass
+    return True
+
+
 def lookup_one_en(
     text: str,
     tag_dict: Optional[TagDict] = None,
@@ -582,6 +711,21 @@ def search_zh(
     return td.search_zh(q, limit=limit)
 
 
+def browse_tags(
+    q: str = "",
+    cat: str = "",
+    offset: int = 0,
+    limit: int = 100,
+    scope: str = "common",
+    tag_dict: Optional[TagDict] = None,
+) -> Dict[str, Any]:
+    """词库浏览接口：返回分页条目与当前范围的分类筛选列表。"""
+    td = tag_dict if tag_dict is not None else get_default_dict()
+    result = td.browse(q=q, cat=cat, offset=offset, limit=limit, scope=scope)
+    result["categories"] = td.browse_categories(scope=scope)
+    return result
+
+
 def lookup_cat_one(
     en: str,
     table: Optional[categorize.CategoryTable] = None,
@@ -639,12 +783,17 @@ def set_cat(
     cat: str,
     table: Optional[categorize.CategoryTable] = None,
     cache: Optional[TranslationCache] = None,
+    tag_dict: Optional[TagDict] = None,
 ) -> str:
     """设置或清除（cat 为空）用户自定义分类，返回重新查到的分类（可能为空串）。"""
     tb = table if table is not None else categorize.get_default_table()
     tc = cache if cache is not None else get_default_cache()
+    changed = False
     if tc is not None:
-        tc.set_cat_user(en, cat)
+        changed = tc.set_cat_user(en, cat)
+    if changed:
+        td = tag_dict if tag_dict is not None else get_default_dict()
+        td.invalidate_browse_cache()
     return lookup_cat_one(en, table=tb, cache=tc) or ""
 
 

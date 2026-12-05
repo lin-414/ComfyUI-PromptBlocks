@@ -274,3 +274,9 @@ def get_default_table() -> CategoryTable:
     if _DEFAULT_TABLE is None:
         _DEFAULT_TABLE = CategoryTable()
     return _DEFAULT_TABLE
+
+
+def reset_default_table() -> None:
+    """清空分类表缓存，下次访问时重新读取 categories.tsv。"""
+    global _DEFAULT_TABLE
+    _DEFAULT_TABLE = None

@@ -406,6 +406,33 @@ async function fetchSearch(q, limit = 12) {
   }
 }
 
+async function fetchBrowse(params = {}) {
+  try {
+    const qs = new URLSearchParams({
+      q: String(params.q || ""),
+      cat: String(params.cat || ""),
+      scope: String(params.scope || "common"),
+      offset: String(params.offset ?? 0),
+      limit: String(params.limit ?? 100),
+    });
+    const resp = await api.fetchApi(`/prompt_blocks/browse?${qs.toString()}`);
+    if (!resp.ok) return { items: [], total: 0, categories: [] };
+    return await resp.json();
+  } catch {
+    return { items: [], total: 0, categories: [] };
+  }
+}
+
+async function fetchRefresh() {
+  try {
+    const resp = await api.fetchApi("/prompt_blocks/refresh", { method: "POST" });
+    if (!resp.ok) return { ok: false };
+    return await resp.json();
+  } catch {
+    return { ok: false };
+  }
+}
+
 /**
  * 提交仅含 clip 祖先 + PromptBlocksTranslate 的轻量局部图到 /prompt。
  * 绝不调用 app.queuePrompt（避免改动工作流随机种子）。
@@ -661,6 +688,8 @@ app.registerExtension({
         rename: fetchRename,
         setCat: fetchSetCat,
         search: fetchSearch,
+        browse: fetchBrowse,
+        refreshLibrary: fetchRefresh,
         hasAnnotateNode: () => hasConnectedAnnotateNode(node),
         translate: async (items, direction, opts = {}) => {
           const clipInput = Array.isArray(node.inputs)

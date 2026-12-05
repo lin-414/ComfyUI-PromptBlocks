@@ -27,7 +27,7 @@ import {
   weightRange,
 } from "./model.js";
 
-const STYLE_ID = "pb-editor-styles-v1";
+const STYLE_ID = "pb-editor-styles-v2";
 const MAX_HISTORY = 100;
 const WEIGHT_MIN = -3;
 const WEIGHT_MAX = 3;
@@ -829,6 +829,415 @@ ${CATEGORIES.map((c) => `.pb-focus-cat[data-focus="${c.key}"] .pb-tag-item.pb-ca
 .pb-focus-cat[data-focus="sentence"] .pb-sent-item {
   opacity: 1;
 }
+
+/* 7. 词库浏览弹窗 */
+.pb-dict-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.58);
+  backdrop-filter: blur(2px);
+}
+.pb-dict-overlay.pb-show {
+  display: flex;
+}
+.pb-dict-panel,
+.pb-dict-panel * {
+  box-sizing: border-box;
+}
+.pb-dict-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(900px, 94vw);
+  height: min(760px, 90vh);
+  min-height: 360px;
+  background: #16171d;
+  color: #e6e7ec;
+  border: 1px solid #3a3e4d;
+  border-radius: 10px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.72);
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.pb-dict-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid #2e3140;
+  flex-shrink: 0;
+}
+.pb-dict-title {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 700;
+}
+.pb-dict-close {
+  width: 28px;
+  height: 28px;
+  border: 1px solid #3a3e4d;
+  border-radius: 5px;
+  background: #20222b;
+  color: #c9cdd8;
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+}
+.pb-dict-close:hover {
+  background: #2c2f3a;
+  color: #fff;
+}
+.pb-dict-search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid #2e3140;
+  flex-shrink: 0;
+}
+.pb-dict-search {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  background: #111217;
+  color: #e6e7ec;
+  border: 1px solid #3a3e4d;
+  border-radius: 5px;
+  font-size: 13px;
+  outline: none;
+  user-select: text;
+}
+.pb-dict-search:focus {
+  border-color: #3b82f6;
+}
+.pb-dict-count {
+  color: #9aa0ae;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.pb-dict-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 9px 14px;
+  border-bottom: 1px solid #2e3140;
+  flex-shrink: 0;
+}
+.pb-dict-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid #353949;
+  background: #20222b;
+  color: #c9cdd8;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pb-dict-tab:hover {
+  background: #2c2f3a;
+  color: #fff;
+}
+.pb-dict-tab.pb-active {
+  border-color: #3b82f6;
+  background: rgba(59, 130, 246, 0.2);
+  color: #fff;
+  font-weight: 600;
+}
+.pb-dict-tab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.pb-dict-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 8px;
+}
+.pb-dict-list.pb-dict-loading {
+  opacity: 0.55;
+}
+.pb-dict-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pb-dict-item:hover {
+  background: rgba(59, 130, 246, 0.13);
+}
+.pb-dict-item-main {
+  flex: 1;
+  min-width: 0;
+}
+.pb-dict-en {
+  overflow: hidden;
+  color: #e6e7ec;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pb-dict-zh {
+  margin-top: 1px;
+  color: #9aa0ae;
+  font-size: 12px;
+}
+.pb-dict-cat {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  color: #aeb5c4;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.pb-dict-add {
+  flex-shrink: 0;
+  width: 22px;
+  color: #3b82f6;
+  font-size: 16px;
+  text-align: center;
+}
+.pb-dict-item.pb-added .pb-dict-add {
+  color: #22c55e;
+}
+.pb-dict-empty {
+  padding: 44px 20px;
+  color: #9aa0ae;
+  text-align: center;
+}
+.pb-dict-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  border-top: 1px solid #2e3140;
+  flex-shrink: 0;
+}
+.pb-dict-hint {
+  color: #9aa0ae;
+  font-size: 11px;
+}
+.pb-dict-more {
+  padding: 5px 12px;
+  border: 1px solid #3b6fc2;
+  border-radius: 5px;
+  background: #254880;
+  color: #fff;
+  cursor: pointer;
+  font-size: 12px;
+}
+.pb-dict-more:hover {
+  background: #2f5aa0;
+}
+.pb-dict-search-wrap {
+  position: relative;
+  flex: 1 1 220px;
+  min-width: 160px;
+  display: flex;
+  align-items: center;
+}
+.pb-dict-search {
+  padding-right: 28px;
+}
+.pb-dict-clear {
+  position: absolute;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #9aa0ae;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+}
+.pb-dict-clear:hover {
+  background: #2c2f3a;
+  color: #fff;
+}
+.pb-dict-scope {
+  display: flex;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid #353949;
+  border-radius: 5px;
+}
+.pb-dict-scope-btn {
+  padding: 5px 8px;
+  border: 0;
+  border-right: 1px solid #353949;
+  background: #20222b;
+  color: #9aa0ae;
+  cursor: pointer;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.pb-dict-scope-btn:last-child {
+  border-right: 0;
+}
+.pb-dict-scope-btn:hover {
+  background: #2c2f3a;
+  color: #fff;
+}
+.pb-dict-scope-btn.pb-active {
+  background: #254880;
+  color: #fff;
+}
+.pb-dict-refresh {
+  width: 28px;
+  height: 28px;
+  border: 1px solid #3a3e4d;
+  border-radius: 5px;
+  background: #20222b;
+  color: #c9cdd8;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+.pb-dict-refresh:hover {
+  background: #2c2f3a;
+  color: #fff;
+}
+.pb-dict-refresh:disabled {
+  opacity: 0.45;
+  cursor: wait;
+}
+.pb-dict-select {
+  display: none;
+  margin: 8px 14px 0;
+  padding: 6px 9px;
+  background: #111217;
+  color: #e6e7ec;
+  border: 1px solid #3a3e4d;
+  border-radius: 5px;
+  font-size: 12px;
+}
+.pb-dict-list {
+  padding: 0;
+}
+.pb-dict-virtual {
+  position: relative;
+  width: 100%;
+}
+.pb-dict-item {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 52px;
+  padding: 7px 10px;
+  overflow: hidden;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 0;
+  display: flex;
+  align-items: center;
+}
+.pb-dict-check {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: #3b82f6;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.pb-dict-fav {
+  width: 22px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #6b7280;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+.pb-dict-fav:hover,
+.pb-dict-fav.pb-on {
+  color: #fbbf24;
+}
+.pb-dict-badge {
+  flex-shrink: 0;
+  color: #22c55e;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.pb-dict-item.pb-in-prompt .pb-dict-en {
+  color: #8b919e;
+  text-decoration: line-through;
+}
+.pb-dict-item.pb-selected {
+  background: rgba(59, 130, 246, 0.12);
+}
+.pb-dict-add {
+  cursor: pointer;
+}
+.pb-dict-foot {
+  flex-wrap: wrap;
+}
+.pb-dict-batch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.pb-dict-mini-btn {
+  padding: 5px 9px;
+  border: 1px solid #3a3e4d;
+  border-radius: 5px;
+  background: #20222b;
+  color: #c9cdd8;
+  cursor: pointer;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.pb-dict-mini-btn:hover:not(:disabled) {
+  background: #2c2f3a;
+  color: #fff;
+}
+.pb-dict-mini-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.pb-dict-mini-btn.pb-primary {
+  border-color: #3b6fc2;
+  background: #254880;
+  color: #fff;
+}
+.pb-dict-mini-btn.pb-primary:hover:not(:disabled) {
+  background: #2f5aa0;
+}
+@media (max-width: 760px) {
+  .pb-dict-tabs {
+    display: none;
+  }
+  .pb-dict-select {
+    display: block;
+  }
+  .pb-dict-search-row {
+    flex-wrap: wrap;
+  }
+}
 `;
   document.head.appendChild(style);
 }
@@ -888,7 +1297,7 @@ function fallbackCopy(text) {
 /**
  * 创建提示词积木编辑器。
  * @param {HTMLElement} root 挂载容器
- * @param {object} opts { onChange, translate, search, lookup, lookupZh, rename, hasAnnotateNode, storage }
+ * @param {object} opts { onChange, translate, search, browse, refreshLibrary, lookup, lookupZh, rename, hasAnnotateNode, storage }
  */
 export function createEditor(root, opts = {}) {
   injectStyles();
@@ -896,6 +1305,8 @@ export function createEditor(root, opts = {}) {
   const onChangeCb = typeof opts.onChange === "function" ? opts.onChange : () => {};
   const translateFn = typeof opts.translate === "function" ? opts.translate : null;
   const searchFn = typeof opts.search === "function" ? opts.search : null;
+  const browseFn = typeof opts.browse === "function" ? opts.browse : null;
+  const refreshLibraryFn = typeof opts.refreshLibrary === "function" ? opts.refreshLibrary : null;
   const rawLookupFn = typeof opts.lookup === "function" ? opts.lookup : null;
   const lookupZhFn = typeof opts.lookupZh === "function" ? opts.lookupZh : null;
   const renameFn = typeof opts.rename === "function" ? opts.rename : null;
@@ -1000,6 +1411,47 @@ export function createEditor(root, opts = {}) {
   let ddActiveIdx = -1;
   let destroyed = false;
 
+  // 词库浏览面板状态
+  let dictPanel = null;
+  let dictSearchTimer = null;
+  const DICT_PREFS_KEY = "prompt_blocks_dict_prefs_v1";
+  const dictPrefs = { recent: [], favorites: [], history: [] };
+  try {
+    const rawPrefs = localStorage.getItem(DICT_PREFS_KEY);
+    if (rawPrefs) {
+      const parsed = JSON.parse(rawPrefs);
+      if (Array.isArray(parsed.recent)) dictPrefs.recent = parsed.recent.slice(0, 50);
+      if (Array.isArray(parsed.favorites)) dictPrefs.favorites = parsed.favorites.slice(0, 200);
+      if (Array.isArray(parsed.history)) dictPrefs.history = parsed.history.slice(0, 12);
+    }
+  } catch {
+    // localStorage 不可用时只保留本次会话内存
+  }
+  function saveDictPrefs() {
+    try {
+      localStorage.setItem(DICT_PREFS_KEY, JSON.stringify(dictPrefs));
+    } catch {
+      // ignore
+    }
+  }
+  const dictState = {
+    open: false,
+    q: "",
+    cat: "",
+    scope: "common",
+    offset: 0,
+    limit: 100,
+    total: 0,
+    loaded: false,
+    loading: false,
+    hasMore: false,
+    reqGen: 0,
+    categories: [],
+    items: [],
+    selected: new Set(),
+    anchorIndex: -1,
+  };
+
   // 右键改译名弹出框状态
   let renameState = {
     visible: false,
@@ -1084,6 +1536,8 @@ export function createEditor(root, opts = {}) {
     return b;
   }
 
+  const btnOpenDict = makeBtn("📚 词库", "pb-btn");
+  btnOpenDict.title = "打开内置词库：搜索、按分类浏览，点选即可加入提示词";
   const btnTranslateAll = makeBtn("全局翻译", "pb-btn pb-btn-primary");
   btnTranslateAll.title =
     "一键翻译所有积木：英文积木补上中文对照，手打的中文积木译成英文。先查词库，查不到再用接入的文本编码器翻译，要排一个几秒的小任务。不点也行，出图时会自动翻。";
@@ -1105,6 +1559,7 @@ export function createEditor(root, opts = {}) {
   const btnToggleLock = makeBtn("📌 锁定：关");
   btnToggleLock.title = "开着时，上游换了新提示词也不载入，出图一直用积木里的内容";
 
+  btnGroup.appendChild(btnOpenDict);
   btnGroup.appendChild(btnTranslateAll);
   btnGroup.appendChild(btnCopyAll);
   btnGroup.appendChild(btnResetDraft);
@@ -3231,6 +3686,697 @@ export function createEditor(root, opts = {}) {
     if (kind === "tag") lookupMissingCategories([blk]);
   }
 
+  // ---------- 词库浏览面板 ----------
+  const DICT_CAT_LABELS = new Map(CATEGORIES.map((c) => [c.key, c.zh]));
+  const DICT_CAT_COLORS = new Map(CATEGORIES.map((c) => [c.key, c.color]));
+  const DICT_ROW_HEIGHT = 52;
+
+  function dictCatLabel(key) {
+    if (!key) return "未分类";
+    return DICT_CAT_LABELS.get(key) || key;
+  }
+
+  function dictKey(item) {
+    return item && item.en ? String(item.en).trim().toLowerCase() : "";
+  }
+
+  function dictNormalizeQuery(q) {
+    return String(q || "").trim().toLowerCase().replace(/_/g, " ").replace(/-/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  function getPromptKeys() {
+    const keys = new Set();
+    for (const b of state.blocks) {
+      if (b && b.en) keys.add(normalizeEn(b.en));
+    }
+    return keys;
+  }
+
+  function getSpecialTabs() {
+    const tabs = [];
+    if (dictPrefs.recent.length) tabs.push({ key: "__recent__", label: "最近", count: dictPrefs.recent.length });
+    if (dictPrefs.favorites.length) tabs.push({ key: "__favorite__", label: "收藏", count: dictPrefs.favorites.length });
+    return tabs;
+  }
+
+  function rememberRecent(item) {
+    if (!item || !item.en) return;
+    const rec = { en: item.en, zh: item.zh || "", cat: item.cat || "" };
+    dictPrefs.recent = [rec, ...dictPrefs.recent.filter((x) => dictKey(x) !== dictKey(rec))].slice(0, 30);
+    saveDictPrefs();
+  }
+
+  function rememberSearch(q) {
+    const s = String(q || "").trim();
+    if (!s) return;
+    dictPrefs.history = [s, ...dictPrefs.history.filter((x) => x !== s)].slice(0, 12);
+    saveDictPrefs();
+    renderSearchHistory();
+  }
+
+  function isFavorite(item) {
+    const key = dictKey(item);
+    return dictPrefs.favorites.some((x) => dictKey(x) === key);
+  }
+
+  function toggleFavorite(item) {
+    if (!item || !item.en) return;
+    const key = dictKey(item);
+    const idx = dictPrefs.favorites.findIndex((x) => dictKey(x) === key);
+    if (idx >= 0) {
+      dictPrefs.favorites.splice(idx, 1);
+      setNotice("已取消收藏：" + (item.zh || item.en), "info", 1400);
+    } else {
+      dictPrefs.favorites.unshift({ en: item.en, zh: item.zh || "", cat: item.cat || "" });
+      dictPrefs.favorites = dictPrefs.favorites.slice(0, 200);
+      setNotice("已收藏：" + (item.zh || item.en), "info", 1400);
+    }
+    saveDictPrefs();
+    if (dictState.cat === "__favorite__") {
+      if (!dictPrefs.favorites.length) dictState.cat = "";
+      loadDict(true);
+    } else {
+      renderDictTabs();
+      renderDictWindow();
+    }
+  }
+
+  function getLocalItems() {
+    const source = dictState.cat === "__recent__" ? dictPrefs.recent : dictPrefs.favorites;
+    const q = dictNormalizeQuery(dictState.q);
+    return source
+      .filter((item) => {
+        if (!q) return true;
+        return String(item.en || "").toLowerCase().includes(q) || String(item.zh || "").toLowerCase().includes(q);
+      })
+      .map((item) => ({ en: item.en, zh: item.zh, cat: item.cat || "" }));
+  }
+
+  function ensureDictPanel() {
+    if (dictPanel) return dictPanel;
+    const overlay = document.createElement("div");
+    overlay.className = "pb-dict-overlay";
+    const panel = document.createElement("div");
+    panel.className = "pb-dict-panel";
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
+    panel.setAttribute("aria-label", "词库浏览");
+
+    const head = document.createElement("div");
+    head.className = "pb-dict-head";
+    const title = document.createElement("div");
+    title.className = "pb-dict-title";
+    title.textContent = "📚 词库浏览";
+    const refreshBtn = document.createElement("button");
+    refreshBtn.type = "button";
+    refreshBtn.className = "pb-dict-refresh";
+    refreshBtn.textContent = "↻";
+    refreshBtn.title = "重新读取 tags.tsv / categories.tsv";
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "pb-dict-close";
+    closeBtn.textContent = "×";
+    closeBtn.title = "关闭（Esc）";
+    head.appendChild(title);
+    head.appendChild(refreshBtn);
+    head.appendChild(closeBtn);
+
+    const searchRow = document.createElement("div");
+    searchRow.className = "pb-dict-search-row";
+    const searchWrap = document.createElement("div");
+    searchWrap.className = "pb-dict-search-wrap";
+    const searchInput = document.createElement("input");
+    searchInput.type = "text";
+    searchInput.className = "pb-dict-search";
+    searchInput.placeholder = "搜索中文或英文标签…（留空浏览）";
+    searchInput.autocomplete = "off";
+    const searchClear = document.createElement("button");
+    searchClear.type = "button";
+    searchClear.className = "pb-dict-clear";
+    searchClear.textContent = "×";
+    searchClear.title = "清空搜索";
+    searchClear.style.display = "none";
+    const historyList = document.createElement("datalist");
+    historyList.id = "pb-dict-history-" + Math.random().toString(36).slice(2);
+    searchInput.setAttribute("list", historyList.id);
+    searchWrap.appendChild(searchInput);
+    searchWrap.appendChild(searchClear);
+    searchWrap.appendChild(historyList);
+
+    const scopeWrap = document.createElement("div");
+    scopeWrap.className = "pb-dict-scope";
+    const scopeCommon = document.createElement("button");
+    scopeCommon.type = "button";
+    scopeCommon.className = "pb-dict-scope-btn";
+    scopeCommon.textContent = "常用";
+    scopeCommon.title = "只显示词库前约 8,300 条常用标签";
+    const scopeAll = document.createElement("button");
+    scopeAll.type = "button";
+    scopeAll.className = "pb-dict-scope-btn";
+    scopeAll.textContent = "全部";
+    scopeAll.title = "显示全部 106,626 条标签（含未分类）";
+    scopeWrap.appendChild(scopeCommon);
+    scopeWrap.appendChild(scopeAll);
+
+    const countEl = document.createElement("span");
+    countEl.className = "pb-dict-count";
+    countEl.textContent = "…";
+    searchRow.appendChild(searchWrap);
+    searchRow.appendChild(scopeWrap);
+    searchRow.appendChild(countEl);
+
+    const selectEl = document.createElement("select");
+    selectEl.className = "pb-dict-select";
+    selectEl.setAttribute("aria-label", "词库分类");
+    const tabsEl = document.createElement("div");
+    tabsEl.className = "pb-dict-tabs";
+    const listEl = document.createElement("div");
+    listEl.className = "pb-dict-list";
+    const virtualEl = document.createElement("div");
+    virtualEl.className = "pb-dict-virtual";
+    listEl.appendChild(virtualEl);
+
+    const foot = document.createElement("div");
+    foot.className = "pb-dict-foot";
+    const hint = document.createElement("span");
+    hint.className = "pb-dict-hint";
+    hint.textContent = "点击词条添加；勾选后可批量添加；Esc 关闭";
+    const batch = document.createElement("div");
+    batch.className = "pb-dict-batch";
+    const selInfo = document.createElement("span");
+    selInfo.className = "pb-dict-hint";
+    const selectAllBtn = document.createElement("button");
+    selectAllBtn.type = "button";
+    selectAllBtn.className = "pb-dict-mini-btn pb-dict-select-all";
+    selectAllBtn.textContent = "全选已加载";
+    const addSelectedBtn = document.createElement("button");
+    addSelectedBtn.type = "button";
+    addSelectedBtn.className = "pb-dict-mini-btn pb-primary pb-dict-add-selected";
+    addSelectedBtn.textContent = "添加选中";
+    addSelectedBtn.disabled = true;
+    const moreBtn = document.createElement("button");
+    moreBtn.type = "button";
+    moreBtn.className = "pb-dict-more";
+    moreBtn.textContent = "加载更多";
+    moreBtn.style.display = "none";
+    batch.appendChild(selInfo);
+    batch.appendChild(selectAllBtn);
+    batch.appendChild(addSelectedBtn);
+    foot.appendChild(hint);
+    foot.appendChild(batch);
+    foot.appendChild(moreBtn);
+
+    panel.appendChild(head);
+    panel.appendChild(searchRow);
+    panel.appendChild(selectEl);
+    panel.appendChild(tabsEl);
+    panel.appendChild(listEl);
+    panel.appendChild(foot);
+    overlay.appendChild(panel);
+    document.body.appendChild(overlay);
+
+    dictPanel = {
+      overlay, panel, title, refreshBtn, closeBtn, searchInput, searchClear, historyList,
+      scopeCommon, scopeAll, countEl, selectEl, tabsEl, listEl, virtualEl,
+      selInfo, selectAllBtn, addSelectedBtn, moreBtn, hint,
+    };
+
+    closeBtn.addEventListener("click", () => closeDictPanel());
+    refreshBtn.addEventListener("click", () => refreshDictLibrary());
+    overlay.addEventListener("mousedown", (e) => {
+      if (e.target === overlay) closeDictPanel();
+    });
+    panel.addEventListener("mousedown", (e) => e.stopPropagation());
+    panel.addEventListener("keydown", (e) => {
+      if (e.key === "Tab") {
+        trapDictFocus(e);
+        return;
+      }
+      if (e.key !== "Escape") e.stopPropagation();
+    });
+
+    const applyScope = (scope) => {
+      if (dictState.scope === scope) return;
+      dictState.scope = scope;
+      if (scope === "common" && dictState.cat === "__uncategorized__") dictState.cat = "";
+      updateScopeButtons();
+      loadDict(true);
+    };
+    scopeCommon.addEventListener("click", () => applyScope("common"));
+    scopeAll.addEventListener("click", () => applyScope("all"));
+
+    searchInput.addEventListener("input", () => {
+      searchClear.style.display = searchInput.value ? "block" : "none";
+      if (dictSearchTimer) clearTimeout(dictSearchTimer);
+      dictSearchTimer = setTimeout(() => {
+        dictState.q = searchInput.value.trim();
+        loadDict(true);
+      }, 180);
+    });
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        dictState.q = searchInput.value.trim();
+        loadDict(true);
+      }
+    });
+    searchClear.addEventListener("click", () => {
+      searchInput.value = "";
+      searchClear.style.display = "none";
+      dictState.q = "";
+      loadDict(true);
+    });
+    selectEl.addEventListener("change", () => selectDictCat(selectEl.value));
+    moreBtn.addEventListener("click", () => loadDict(false));
+    selectAllBtn.addEventListener("click", () => toggleSelectAllLoaded());
+    addSelectedBtn.addEventListener("click", () => addSelectedItems());
+    listEl.addEventListener("scroll", () => {
+      renderDictWindow();
+      if (!dictState.hasMore || dictState.loading) return;
+      const bottom = listEl.scrollTop + listEl.clientHeight;
+      const loadedHeight = dictState.items.length * DICT_ROW_HEIGHT;
+      if (bottom >= loadedHeight - 180) loadDict(false);
+    });
+
+    refreshBtn.disabled = !refreshLibraryFn;
+    refreshBtn.title = refreshLibraryFn ? "重新读取 tags.tsv / categories.tsv" : "刷新接口未就绪";
+    renderSearchHistory();
+    updateScopeButtons();
+    return dictPanel;
+  }
+
+  function updateScopeButtons() {
+    if (!dictPanel) return;
+    dictPanel.scopeCommon.classList.toggle("pb-active", dictState.scope === "common");
+    dictPanel.scopeAll.classList.toggle("pb-active", dictState.scope === "all");
+  }
+
+  function renderSearchHistory() {
+    if (!dictPanel || !dictPanel.historyList) return;
+    dictPanel.historyList.textContent = "";
+    for (const q of dictPrefs.history) {
+      const opt = document.createElement("option");
+      opt.value = q;
+      dictPanel.historyList.appendChild(opt);
+    }
+  }
+
+  function selectDictCat(key) {
+    if (dictState.cat === key) return;
+    dictState.cat = key;
+    dictState.selected.clear();
+    dictState.anchorIndex = -1;
+    renderDictTabs();
+    loadDict(true);
+  }
+
+  function renderDictTabs() {
+    if (!dictPanel) return;
+    const special = getSpecialTabs();
+    const serverCats = dictState.categories.length
+      ? dictState.categories
+      : [
+          { key: "", label: "全部", count: dictState.total },
+          ...CATEGORIES.map((c) => ({ key: c.key, label: c.zh, count: 0 })),
+        ];
+    const cats = special.concat(serverCats);
+    dictPanel.tabsEl.textContent = "";
+    dictPanel.selectEl.textContent = "";
+    for (const c of cats) {
+      if (!c || typeof c.key !== "string") continue;
+      const isSpecial = c.key === "__recent__" || c.key === "__favorite__";
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.className = "pb-dict-tab" + (dictState.cat === c.key ? " pb-active" : "");
+      const dot = document.createElement("span");
+      dot.className = "pb-dict-tab-dot";
+      dot.style.background = isSpecial ? "#fbbf24" : c.key && DICT_CAT_COLORS.get(c.key) ? DICT_CAT_COLORS.get(c.key) : "#6b7280";
+      tab.appendChild(dot);
+      const label = document.createElement("span");
+      label.textContent = (c.label || dictCatLabel(c.key)) + " " + Number(c.count || 0).toLocaleString();
+      tab.appendChild(label);
+      tab.addEventListener("click", () => selectDictCat(c.key));
+      dictPanel.tabsEl.appendChild(tab);
+
+      const opt = document.createElement("option");
+      opt.value = c.key;
+      opt.textContent = c.label || dictCatLabel(c.key);
+      dictPanel.selectEl.appendChild(opt);
+    }
+    if (!cats.some((c) => c.key === dictState.cat)) dictState.cat = "";
+    dictPanel.selectEl.value = dictState.cat;
+  }
+
+  function buildDictRow(item, index, promptKeys) {
+    const key = dictKey(item);
+    const inPrompt = promptKeys.has(normalizeEn(item.en));
+    const row = document.createElement("div");
+    row.className = "pb-dict-item";
+    row.dataset.index = String(index);
+    row.style.top = index * DICT_ROW_HEIGHT + "px";
+    row.tabIndex = 0;
+    row.setAttribute("role", "button");
+    if (dictState.selected.has(key)) row.classList.add("pb-selected");
+    if (inPrompt) row.classList.add("pb-in-prompt");
+    row.title = inPrompt ? "已在提示词中" : "点击添加到提示词";
+
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.className = "pb-dict-check";
+    check.checked = dictState.selected.has(key);
+    check.title = "勾选后可批量添加";
+    check.addEventListener("click", (e) => {
+      e.stopPropagation();
+      handleDictCheck(index, e.shiftKey);
+    });
+
+    const main = document.createElement("div");
+    main.className = "pb-dict-item-main";
+    const enEl = document.createElement("div");
+    enEl.className = "pb-dict-en";
+    enEl.textContent = item.en;
+    const zhEl = document.createElement("div");
+    zhEl.className = "pb-dict-zh";
+    zhEl.textContent = item.zh || "";
+    main.appendChild(enEl);
+    main.appendChild(zhEl);
+
+    const catEl = document.createElement("span");
+    catEl.className = "pb-dict-cat";
+    catEl.textContent = dictCatLabel(item.cat);
+    if (item.cat && DICT_CAT_COLORS.get(item.cat)) catEl.style.color = DICT_CAT_COLORS.get(item.cat);
+
+    const badge = document.createElement("span");
+    badge.className = "pb-dict-badge";
+    badge.textContent = inPrompt ? "已在提示词" : "";
+
+    const fav = document.createElement("button");
+    fav.type = "button";
+    fav.className = "pb-dict-fav" + (isFavorite(item) ? " pb-on" : "");
+    fav.textContent = isFavorite(item) ? "★" : "☆";
+    fav.title = isFavorite(item) ? "取消收藏" : "收藏";
+    fav.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleFavorite(item);
+    });
+
+    const addEl = document.createElement("span");
+    addEl.className = "pb-dict-add";
+    addEl.textContent = inPrompt ? "✓" : "＋";
+
+    row.appendChild(check);
+    row.appendChild(main);
+    row.appendChild(catEl);
+    if (inPrompt) row.appendChild(badge);
+    row.appendChild(fav);
+    row.appendChild(addEl);
+    row.addEventListener("click", () => addDictItems([item]));
+    row.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        addDictItems([item]);
+      }
+    });
+    return row;
+  }
+
+  function renderDictWindow() {
+    if (!dictPanel) return;
+    const items = dictState.items || [];
+    dictPanel.virtualEl.textContent = "";
+    if (!items.length) {
+      dictPanel.virtualEl.style.height = "0px";
+      const empty = document.createElement("div");
+      empty.className = "pb-dict-empty";
+      empty.textContent = dictState.total ? "没有匹配的词条" : "词库为空";
+      dictPanel.virtualEl.appendChild(empty);
+      updateBatchUI();
+      return;
+    }
+    dictPanel.virtualEl.style.height = items.length * DICT_ROW_HEIGHT + "px";
+    const promptKeys = getPromptKeys();
+    const viewTop = dictPanel.listEl.scrollTop;
+    const viewHeight = dictPanel.listEl.clientHeight || 420;
+    const start = Math.max(0, Math.floor(viewTop / DICT_ROW_HEIGHT) - 4);
+    const end = Math.min(items.length, Math.ceil((viewTop + viewHeight) / DICT_ROW_HEIGHT) + 4);
+    const frag = document.createDocumentFragment();
+    for (let i = start; i < end; i++) {
+      frag.appendChild(buildDictRow(items[i], i, promptKeys));
+    }
+    dictPanel.virtualEl.appendChild(frag);
+    updateBatchUI();
+  }
+
+  function handleDictCheck(index, shiftKey) {
+    const item = dictState.items[index];
+    if (!item) return;
+    const key = dictKey(item);
+    if (shiftKey && dictState.anchorIndex >= 0) {
+      const a = Math.min(dictState.anchorIndex, index);
+      const b = Math.max(dictState.anchorIndex, index);
+      for (let i = a; i <= b; i++) {
+        const other = dictState.items[i];
+        if (other) dictState.selected.add(dictKey(other));
+      }
+    } else if (dictState.selected.has(key)) {
+      dictState.selected.delete(key);
+    } else {
+      dictState.selected.add(key);
+    }
+    dictState.anchorIndex = index;
+    renderDictWindow();
+  }
+
+  function toggleSelectAllLoaded() {
+    const items = dictState.items || [];
+    if (!items.length) return;
+    const allSelected = items.every((item) => dictState.selected.has(dictKey(item)));
+    for (const item of items) {
+      const key = dictKey(item);
+      if (allSelected) dictState.selected.delete(key);
+      else dictState.selected.add(key);
+    }
+    renderDictWindow();
+  }
+
+  function updateBatchUI() {
+    if (!dictPanel) return;
+    const n = dictState.selected.size;
+    dictPanel.selInfo.textContent = n ? "已选 " + n + " 条" : "";
+    dictPanel.addSelectedBtn.disabled = n === 0;
+    const items = dictState.items || [];
+    const allSelected = items.length > 0 && items.every((item) => dictState.selected.has(dictKey(item)));
+    dictPanel.selectAllBtn.disabled = items.length === 0;
+    dictPanel.selectAllBtn.textContent = allSelected ? "取消全选" : "全选已加载";
+  }
+
+  function addSelectedItems() {
+    const items = (dictState.items || []).filter((item) => dictState.selected.has(dictKey(item)));
+    if (items.length) addDictItems(items);
+  }
+
+  function addDictItems(items) {
+    if (!Array.isArray(items) || !items.length || destroyed) return;
+    const existing = new Set();
+    for (const b of state.blocks) {
+      if (b && b.en) existing.add(normalizeEn(b.en));
+    }
+    const unique = [];
+    for (const item of items) {
+      if (!item || !item.en) continue;
+      const key = normalizeEn(item.en);
+      if (!key || existing.has(key)) continue;
+      existing.add(key);
+      unique.push(item);
+    }
+    if (!unique.length) {
+      setNotice("这些词已经在提示词里了", "warn", 1800);
+      return;
+    }
+    pushHistory();
+    const blocks = [];
+    for (const item of unique) {
+      const kind = shouldBeSentence(item.en, item.en) ? "sentence" : "tag";
+      const blk = {
+        id: nextBlockId(),
+        kind,
+        en: item.en,
+        zh: item.zh || "",
+        w: 1,
+        off: false,
+        translating: false,
+        untranslated: false,
+      };
+      if (kind === "tag" && item.cat && CATEGORY_KEY_SET.has(item.cat)) {
+        const nk = normalizeCatKey(blk.en);
+        if (nk) catMap.set(nk, item.cat);
+      }
+      insertBlockByKind(blk);
+      blocks.push(blk);
+      rememberRecent(item);
+    }
+    commitMutation({ markDirty: true });
+    lookupMissingCategories(blocks);
+    dictState.selected.clear();
+    dictState.anchorIndex = -1;
+    renderDictTabs();
+    renderDictWindow();
+    const preview = unique.slice(0, 3).map((x) => x.zh || x.en).join("、");
+    setNotice("已添加 " + unique.length + " 条：" + preview + (unique.length > 3 ? "…" : ""), "info", 2200);
+  }
+
+  async function loadDict(reset) {
+    if (!browseFn && !String(dictState.cat || "").startsWith("__")) {
+      setNotice("词库接口未就绪，请重启 ComfyUI 后再试", "warn", 5000);
+      return;
+    }
+    const gen = ++dictState.reqGen;
+    if (reset) {
+      dictState.offset = 0;
+      dictState.total = 0;
+      dictState.items = [];
+      dictState.selected.clear();
+      dictState.anchorIndex = -1;
+      dictState.hasMore = false;
+      if (dictPanel) dictPanel.listEl.scrollTop = 0;
+    }
+    if (dictState.cat === "__recent__" || dictState.cat === "__favorite__") {
+      const items = getLocalItems();
+      dictState.items = items;
+      dictState.total = items.length;
+      dictState.hasMore = false;
+      dictState.loading = false;
+      dictState.loaded = true;
+      if (dictPanel) {
+        dictPanel.countEl.textContent = dictState.total + " 条";
+        dictPanel.moreBtn.style.display = "none";
+        dictPanel.listEl.classList.remove("pb-dict-loading");
+        renderDictWindow();
+      }
+      return;
+    }
+    if (!browseFn) return;
+    dictState.loading = true;
+    if (dictPanel) {
+      dictPanel.countEl.textContent = "正在加载词库…";
+      dictPanel.listEl.classList.add("pb-dict-loading");
+      dictPanel.moreBtn.style.display = "none";
+    }
+    try {
+      const res = await browseFn({
+        q: dictState.q,
+        cat: dictState.cat,
+        scope: dictState.scope,
+        offset: dictState.offset,
+        limit: dictState.limit,
+      });
+      if (gen !== dictState.reqGen || !dictPanel) return;
+      if (Array.isArray(res?.categories)) {
+        dictState.categories = res.categories;
+        const keys = new Set(getSpecialTabs().map((c) => c.key));
+        for (const c of res.categories) keys.add(c.key);
+        if (!keys.has(dictState.cat)) dictState.cat = "";
+        renderDictTabs();
+      }
+      const items = Array.isArray(res?.items) ? res.items : [];
+      dictState.total = Number(res?.total) || 0;
+      dictState.items.push(...items);
+      dictState.offset += items.length;
+      dictState.hasMore = Boolean(res?.has_more);
+      dictState.loading = false;
+      dictState.loaded = true;
+      dictPanel.countEl.textContent = dictState.total.toLocaleString() + " 条 · 已加载 " + dictState.items.length.toLocaleString();
+      dictPanel.moreBtn.style.display = res?.has_more ? "inline-block" : "none";
+      dictPanel.listEl.classList.remove("pb-dict-loading");
+      renderDictWindow();
+      if (dictState.q) rememberSearch(dictState.q);
+    } catch {
+      if (gen !== dictState.reqGen || !dictPanel) return;
+      dictState.loading = false;
+      dictState.loaded = false;
+      dictPanel.countEl.textContent = "加载失败";
+      dictPanel.listEl.classList.remove("pb-dict-loading");
+      setNotice("词库加载失败，请检查后端是否已重启", "error", 5000);
+    }
+  }
+
+  async function refreshDictLibrary() {
+    if (!refreshLibraryFn || dictState.loading) return;
+    dictPanel.refreshBtn.disabled = true;
+    dictPanel.countEl.textContent = "正在刷新词库…";
+    try {
+      const res = await refreshLibraryFn();
+      if (!res || res.ok === false) throw new Error("refresh failed");
+      dictState.loaded = false;
+      dictState.categories = [];
+      await loadDict(true);
+      setNotice("词库已刷新", "info", 1800);
+    } catch {
+      setNotice("词库刷新失败", "error", 4000);
+    } finally {
+      dictPanel.refreshBtn.disabled = false;
+    }
+  }
+
+  function openDictPanel() {
+    if (!browseFn) {
+      setNotice("词库接口未就绪，请重启 ComfyUI 后再试", "warn", 5000);
+      return;
+    }
+    ensureDictPanel();
+    dictState.open = true;
+    dictPanel.overlay.classList.add("pb-show");
+    dictPanel.searchInput.value = dictState.q;
+    dictPanel.searchClear.style.display = dictState.q ? "block" : "none";
+    updateScopeButtons();
+    renderSearchHistory();
+    renderDictTabs();
+    updateBatchUI();
+    dictPanel.searchInput.focus();
+    if (!dictState.loaded || dictState.cat === "__recent__" || dictState.cat === "__favorite__") {
+      loadDict(true);
+    } else {
+      renderDictWindow();
+    }
+  }
+
+  function closeDictPanel() {
+    dictState.open = false;
+    dictState.reqGen += 1;
+    if (dictPanel) dictPanel.overlay.classList.remove("pb-show");
+  }
+
+  function trapDictFocus(e) {
+    if (!dictPanel) return;
+    const focusables = Array.from(dictPanel.panel.querySelectorAll("button:not([disabled]), input:not([disabled]), select:not([disabled])")).filter((el) => el.offsetParent !== null);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
+  function onDictDocumentKey(e) {
+    if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === "k" && root.contains(document.activeElement)) {
+      e.preventDefault();
+      e.stopPropagation();
+      openDictPanel();
+      return;
+    }
+    if (!dictState.open || e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    closeDictPanel();
+  }
+
+  document.addEventListener("keydown", onDictDocumentKey, true);
+  btnOpenDict.addEventListener("click", openDictPanel);
+
   dropdown.addEventListener("mousedown", (e) => {
     // 阻止 blur 先触发关闭
     e.preventDefault();
@@ -3692,7 +4838,13 @@ export function createEditor(root, opts = {}) {
     closeRenamePopover();
     if (textareaTimer) clearTimeout(textareaTimer);
     if (searchTimer) clearTimeout(searchTimer);
+    if (dictSearchTimer) clearTimeout(dictSearchTimer);
     if (noticeTimer) clearTimeout(noticeTimer);
+    document.removeEventListener("keydown", onDictDocumentKey, true);
+    if (dictPanel) {
+      dictPanel.overlay.remove();
+      dictPanel = null;
+    }
     if (catRenderRaf !== null) {
       const caf = typeof cancelAnimationFrame === "function" ? cancelAnimationFrame : clearTimeout;
       caf(catRenderRaf);
