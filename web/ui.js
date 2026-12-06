@@ -265,11 +265,16 @@ function injectStyles() {
 
 .pb-add-wrap {
   position: relative;
-  flex: 1 1 220px;
-  min-width: 170px;
+  flex: 1 1 260px;
+  min-width: 220px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 .pb-add-input {
-  width: 100%;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
   padding: 5px 9px;
   background: var(--pb-surface);
   color: var(--pb-text);
@@ -281,6 +286,27 @@ function injectStyles() {
 }
 .pb-add-input:focus {
   border-color: var(--pb-accent);
+}
+.pb-add-mode {
+  flex-shrink: 0;
+  padding: 5px 7px;
+  border: 1px solid var(--pb-border);
+  border-radius: 4px;
+  background: var(--pb-card);
+  color: var(--pb-text);
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.pb-add-mode:hover {
+  background: var(--pb-card-hover);
+  border-color: #4b5063;
+}
+.pb-add-mode.pb-on {
+  background: #254880;
+  border-color: #3b6fc2;
+  color: #fff;
 }
 .pb-dropdown {
   display: none;
@@ -1405,6 +1431,7 @@ export function createEditor(root, opts = {}) {
   let draftGen = 0;
   let noticeTimer = null;
   let isComposing = false;
+  let addSentenceMode = false;
   let renameComposing = false;
   let translatingZhBatch = false;
   let ddItems = [];
@@ -1571,15 +1598,33 @@ export function createEditor(root, opts = {}) {
 
   const addWrap = document.createElement("div");
   addWrap.className = "pb-add-wrap";
+  const addModeBtn = document.createElement("button");
+  addModeBtn.type = "button";
+  addModeBtn.className = "pb-add-mode";
+  addModeBtn.textContent = "＋句";
+  addModeBtn.title = "按整句添加：输入内容回车后整段保留为一个句子；Shift+Enter 可临时按句子添加";
   const addInput = document.createElement("input");
   addInput.type = "text";
   addInput.className = "pb-add-input";
   addInput.placeholder = "输入中文或英文，回车添加";
   addInput.title =
-    "英文直接加成积木；中文先查词库，查不到就标上“出图时翻译”，出图时自动译成英文。用逗号隔开可以一次加多个。";
+    "英文直接加成积木；中文先查词库，查不到就标上“出图时翻译”，出图时自动译成英文。用逗号隔开可以一次加多个。Shift+Enter 可按整句添加。";
   addInput.autocomplete = "off";
   const dropdown = document.createElement("div");
   dropdown.className = "pb-dropdown";
+
+  function setAddSentenceMode(on) {
+    addSentenceMode = Boolean(on);
+    addModeBtn.classList.toggle("pb-on", addSentenceMode);
+    addModeBtn.textContent = addSentenceMode ? "句 ✓" : "＋句";
+    addInput.placeholder = addSentenceMode ? "输入整句，回车按句子添加" : "输入中文或英文，回车添加";
+    addInput.title = addSentenceMode
+      ? "当前按句子添加：逗号不会拆成多个标签；Shift+Enter 也可临时按句子添加"
+      : "英文直接加成积木；中文先查词库，查不到就标上“出图时翻译”，出图时自动译成英文。用逗号隔开可以一次加多个。Shift+Enter 可按整句添加。";
+  }
+
+  addModeBtn.addEventListener("click", () => setAddSentenceMode(!addSentenceMode));
+  addWrap.appendChild(addModeBtn);
   addWrap.appendChild(addInput);
   addWrap.appendChild(dropdown);
 
@@ -4459,12 +4504,31 @@ export function createEditor(root, opts = {}) {
       closeDropdown();
       if (!raw) return;
       addInput.value = "";
-      addManualInput(raw);
+      addManualInput(raw, addSentenceMode || e.shiftKey ? "sentence" : "");
     }
   });
 
-  async function addManualInput(raw) {
+  async function addManualInput(raw, forcedKind = "") {
     if (!hasChinese(raw)) {
+      if (forcedKind === "sentence") {
+        const text = String(raw || "").trim();
+        if (!text) return;
+        pushHistory();
+        const blk = {
+          id: nextBlockId(),
+          kind: "sentence",
+          en: text,
+          zh: "",
+          w: 1,
+          off: false,
+          translating: false,
+          untranslated: false,
+        };
+        insertBlockByKind(blk);
+        commitMutation({ markDirty: true });
+        fillTranslationsForDraft([blk], { autoModel: true });
+        return;
+      }
       const info = analyzeCleanup(raw, { clean: state.clean });
       const parsed = info.blocks;
       if (parsed.length === 0) return;
@@ -4480,9 +4544,9 @@ export function createEditor(root, opts = {}) {
       return;
     }
 
-    // 逗号 / 顿号隔开的多个中文词：各成一块
+    // 逗号 / 顿号隔开的多个中文词：各成一块；句子模式不拆分
     let rawItems = [raw];
-    if (!/[!?。！？]|\.(?!\d)/.test(raw)) {
+    if (forcedKind !== "sentence" && !/[!?。！？]|\.(?!\d)/.test(raw)) {
       const splitItems = raw
         .split(/[,，、]/)
         .map((t) => t.trim())
@@ -4500,28 +4564,16 @@ export function createEditor(root, opts = {}) {
         return {
           text,
           w: unwrapped.w,
-          kind: shouldBeSentence(text, "") ? "sentence" : "tag",
+          kind: forcedKind === "sentence" ? "sentence" : shouldBeSentence(text, "") ? "sentence" : "tag",
         };
       })
       .filter((x) => x.text);
 
     if (prepared.length === 0) return;
 
-    // 先查 zh2en 缓存 + 词库完全相等反查，不 POST 模型翻译任务
-    let cachedMap = {};
-    if (lookupZhFn) {
-      try {
-        const uniqueZh = [...new Set(prepared.map((p) => p.text))];
-        const res = await lookupZhFn(uniqueZh);
-        if (destroyed || gen !== draftGen) return;
-        cachedMap = res && res.translations ? res.translations : res || {};
-      } catch {
-        if (destroyed || gen !== draftGen) return;
-        cachedMap = {};
-      }
-    }
-
+    // 先插入积木，再做缓存/词库查询；查词慢或页面卡顿时不再阻塞手动添加
     pushHistory();
+    const addedBlocks = [];
     for (const item of prepared) {
       const blk = {
         id: nextBlockId(),
@@ -4533,13 +4585,32 @@ export function createEditor(root, opts = {}) {
         translating: false,
         untranslated: false,
       };
-      const hit = hasOwn(cachedMap, item.text) ? cachedMap[item.text] : "";
-      if (hit) {
-        applyZh2EnToBlock(blk, item.text, hit);
-      }
       insertBlockByKind(blk);
+      addedBlocks.push(blk);
     }
     commitMutation({ markDirty: true });
+
+    if (lookupZhFn) {
+      try {
+        const uniqueZh = [...new Set(prepared.map((p) => p.text))];
+        const res = await lookupZhFn(uniqueZh);
+        if (destroyed || gen !== draftGen) return;
+        const cachedMap = res && res.translations ? res.translations : res || {};
+        let changed = false;
+        for (const blk of addedBlocks) {
+          if (!state.blocks.includes(blk) || blk.zh) continue;
+          const origZh = blk.en;
+          const hit = hasOwn(cachedMap, origZh) ? cachedMap[origZh] : hasOwn(cachedMap, origZh.trim()) ? cachedMap[origZh.trim()] : "";
+          if (hit) {
+            applyZh2EnToBlock(blk, origZh, hit);
+            changed = true;
+          }
+        }
+        if (changed) commitMutation({ markDirty: true, recordHistory: false });
+      } catch {
+        // 查词失败保留中文，出图时由 PromptBlocks 翻译
+      }
+    }
   }
 
   // ---------- 词库查词与批量模型翻译 ----------
