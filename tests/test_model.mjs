@@ -315,6 +315,18 @@ test("serialize 规则：跳过 off、句子补句号、标签接句子用句号
   assert.equal(formatWeight(2.0), "2");
 });
 
+test("serialize 规则：句子已有句末标点时放在权重括号外（Krea2PromptWeight 不再因 ., token 失配）", () => {
+  const blocks = [
+    { id: "1", kind: "tag", en: "masterpiece", zh: "", w: 1, off: false },
+    { id: "2", kind: "sentence", en: "She smiles softly.", zh: "", w: 1.3, off: false },
+    { id: "3", kind: "sentence", en: "Warm sunlight fills the room!", zh: "", w: 2, off: false },
+  ];
+  const out = serialize(blocks);
+  assert.equal(out, "masterpiece. (She smiles softly:1.3). (Warm sunlight fills the room:2)!");
+  assert.ok(!out.includes(".:1.3)"));
+  assert.ok(!out.includes(".:2)"));
+});
+
 test("往返不变量：12 段复杂输入 (a) 一阶一致且 (b) serialize(parse(s1)) == s1", () => {
   const cases = [
     // 1. 标签 + 句子混合

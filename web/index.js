@@ -677,6 +677,9 @@ app.registerExtension({
         const payload = buildNodeStatePayload(st);
         if (stateWidget) {
           stateWidget.value = stateForBackend(payload);
+          if (node.widgets_values_named && typeof node.widgets_values_named === "object") {
+            node.widgets_values_named.state = stateWidget.value;
+          }
         }
         node.properties.pb_view = deepCloneJson(payload);
       };
@@ -827,6 +830,18 @@ app.registerExtension({
         this._pbSetSyncing?.(false);
       }
 
+      // 旧工作流里保存的 out 可能由旧版 serialize 生成（句子句号在权重括号内）。
+      // 载入后用当前 serialize 重新生成一次并同步到 state 控件，保证直接出图也生效；
+      // 不依赖用户先手动改一块积木才触发 onChange。
+      if (editor) {
+        const st = editor.getState();
+        if (st.dirty) {
+          const payload = buildNodeStatePayload(st);
+          if (stateWidget) stateWidget.value = stateForBackend(payload);
+          this.properties.pb_view = deepCloneJson(payload);
+        }
+      }
+
       if (this._pbContainer) {
         const h = Math.max(280, (this.size?.[1] || DEFAULT_HEIGHT) - 96);
         this._pbContainer.style.height = `${h}px`;
@@ -850,6 +865,9 @@ app.registerExtension({
           const idx = this.widgets.indexOf(stateWidget);
           if (idx !== -1 && idx < o.widgets_values.length) {
             o.widgets_values[idx] = stateWidget.value;
+            if (o.widgets_values_named && typeof o.widgets_values_named === "object") {
+              o.widgets_values_named.state = stateWidget.value;
+            }
           }
         }
       }

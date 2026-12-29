@@ -2796,6 +2796,9 @@ export function createEditor(root, opts = {}) {
   // 句子划选抬起时弹选区条；点击其他地方隐藏选区条
   function onDocMouseUp(e) {
     if (destroyed) return;
+    // 兜底：ComfyUI 的 pointerup 捕获监听可能先 stopImmediatePropagation，
+    // 导致 onDocPointerUp 收不到、dragState 残留；mouseup 阶段再补一次。
+    if (dragState) onDocPointerUp(e);
     selectingInSentence = false;
     if (popover.contains(e.target)) return;
     if (e.target && e.target.closest && e.target.closest(".pb-sent-en")) {
@@ -2957,8 +2960,10 @@ export function createEditor(root, opts = {}) {
     }
   }
 
-  document.addEventListener("pointermove", onDocPointerMove);
-  document.addEventListener("pointerup", onDocPointerUp);
+  // 用 window 捕获阶段监听：ComfyUI 在 document 捕获阶段会拦截 pointerup，
+  // 绑定在 document 冒泡阶段会收不到，导致句子划选浮动条被 dragState 挡住。
+  window.addEventListener("pointermove", onDocPointerMove, true);
+  window.addEventListener("pointerup", onDocPointerUp, true);
 
   function syncFocusUI() {
     wrap.classList.toggle("pb-focus-cat", Boolean(focusCat));

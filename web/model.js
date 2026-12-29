@@ -1224,11 +1224,15 @@ export function serialize(blocks, opts = {}) {
     const weightOk = w !== 1 && canWeight(en).ok;
     let formatted;
     if (doClean && kind === "sentence") {
-      const hasEnd = ENDS_WITH_TERMINAL_RE.test(en);
+      // 句末标点必须放在权重括号外：否则去掉权重后会拼出 ".,"（例如
+      // "(Warm sunlight fills the room.:1.2), ..."），Qwen3-VL 会把它分成一个
+      // ".," token，Krea2PromptWeight 的精确 token 匹配会整句跳过。
+      const endMatch = en.match(/[.!?]$/);
+      const core = endMatch ? en.slice(0, -1) : en;
       if (weightOk) {
-        formatted = `(${en}:${formatWeight(w)})${hasEnd ? "" : "."}`;
+        formatted = `(${core}:${formatWeight(w)})${endMatch ? endMatch[0] : "."}`;
       } else {
-        formatted = hasEnd ? en : `${en}.`;
+        formatted = endMatch ? en : `${en}.`;
       }
     } else {
       formatted = weightOk ? `(${en}:${formatWeight(w)})` : en;
