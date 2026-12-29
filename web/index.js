@@ -738,7 +738,11 @@ app.registerExtension({
 
       const updateContainerHeight = () => {
         const h = Math.max(280, (node.size?.[1] || DEFAULT_HEIGHT) - 96);
+        // 锁死容器高度，避免 .pb-root 按内容撑开父级；否则 .pb-body 永远等于内容高度，
+        // 卡片里不会出现纵向滚动条。
         container.style.height = `${h}px`;
+        container.style.maxHeight = `${h}px`;
+        container.style.flex = "0 0 auto";
       };
 
       if (domWidget) {
