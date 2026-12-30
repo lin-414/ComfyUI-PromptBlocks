@@ -18,6 +18,16 @@ const TRANSLATE_EXEC_TIMEOUT_MS = 120000;
 const TRANSLATE_TOTAL_TIMEOUT_MS = 30 * 60 * 1000;
 const QUEUE_WAIT_TIMEOUT_MS = 300000;
 
+// ComfyUI 0.50+ 把旧的无前缀 API 标记为弃用；但旧版本可能没有 /api 前缀的自定义路由。
+// 先走 /api 前缀（新版无警告），404 时回退无前缀路径（兼容旧版）。
+async function fetchApiCompat(path, options) {
+  const apiPath = path.startsWith("/api/") ? path : `/api${path}`;
+  const resp = await api.fetchApi(apiPath, options);
+  if (resp.status !== 404 || path.startsWith("/api/")) return resp;
+  // 旧版 ComfyUI 自定义路由可能没有自动复制到 /api，回退到无前缀路径。
+  return api.fetchApi(path, options);
+}
+
 const activeEditors = new Set();
 const unsupportedClipNotified = new WeakSet();
 const UNSUPPORTED_CLIP_MSG =
@@ -180,11 +190,25 @@ function stateForBackend(payload) {
     }
     return JSON.stringify(obj);
   }
-  // 没改过但关了整理（或锁定）：只存 opts，不存 out，后端照常走“没改过”分支原样输出 draft
-  if (!clean || lock) {
+  // 锁定必须保存完整 blocks/out：只存 opts 的话，重载后 dirty=false，
+  // 上游一变就会走“未修改”分支把锁定绕过。
+  if (lock) {
+    const obj = {
+      v: 1,
+      dirty: true,
+      draft: "",
+      src: draftFingerprint(payload.draft || ""),
+      blocks: (payload.blocks || []).map((b) => ({ kind: b.kind, en: b.en, w: b.w, off: !!b.off })),
+      out: payload.out,
+      opts: { lock: true },
+    };
+    if (!clean) obj.opts.clean = false;
+    return JSON.stringify(obj);
+  }
+  // 没改过但关了整理：只存 opts，不存 out，后端照常走“没改过”分支原样输出 draft
+  if (!clean) {
     const opts = {};
     if (!clean) opts.clean = false;
-    if (lock) opts.lock = true;
     return JSON.stringify({ opts });
   }
   return "";
@@ -287,7 +311,7 @@ function collectAncestors(graphOutput, rootNodeId) {
 
 async function isQueueIdle() {
   try {
-    const resp = await api.fetchApi("/queue");
+    const resp = await fetchApiCompat("/queue");
     if (!resp.ok) return true;
     const data = await resp.json();
     const running = Array.isArray(data?.queue_running) ? data.queue_running.length : 0;
@@ -341,7 +365,7 @@ function waitForQueueIdle(shouldCancel) {
 
 async function fetchLookup(texts) {
   try {
-    const resp = await api.fetchApi("/prompt_blocks/lookup", {
+    const resp = await fetchApiCompat("/prompt_blocks/lookup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ texts }),
@@ -355,7 +379,7 @@ async function fetchLookup(texts) {
 
 async function fetchLookupZh(texts) {
   try {
-    const resp = await api.fetchApi("/prompt_blocks/lookup_zh", {
+    const resp = await fetchApiCompat("/prompt_blocks/lookup_zh", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ texts }),
@@ -369,7 +393,7 @@ async function fetchLookupZh(texts) {
 
 async function fetchRename(en, zh) {
   try {
-    const resp = await api.fetchApi("/prompt_blocks/rename", {
+    const resp = await fetchApiCompat("/prompt_blocks/rename", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ en, zh }),
@@ -383,7 +407,7 @@ async function fetchRename(en, zh) {
 
 async function fetchSetCat(en, cat) {
   try {
-    const resp = await api.fetchApi("/prompt_blocks/set_cat", {
+    const resp = await fetchApiCompat("/prompt_blocks/set_cat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ en, cat }),
@@ -398,7 +422,7 @@ async function fetchSetCat(en, cat) {
 async function fetchSearch(q, limit = 12) {
   try {
     const qs = new URLSearchParams({ q: String(q || ""), limit: String(limit) });
-    const resp = await api.fetchApi(`/prompt_blocks/search?${qs.toString()}`);
+    const resp = await fetchApiCompat(`/prompt_blocks/search?${qs.toString()}`);
     if (!resp.ok) return { items: [] };
     return await resp.json();
   } catch {
@@ -415,7 +439,7 @@ async function fetchBrowse(params = {}) {
       offset: String(params.offset ?? 0),
       limit: String(params.limit ?? 100),
     });
-    const resp = await api.fetchApi(`/prompt_blocks/browse?${qs.toString()}`);
+    const resp = await fetchApiCompat(`/prompt_blocks/browse?${qs.toString()}`);
     if (!resp.ok) return { items: [], total: 0, categories: [] };
     return await resp.json();
   } catch {
@@ -425,7 +449,7 @@ async function fetchBrowse(params = {}) {
 
 async function fetchRefresh() {
   try {
-    const resp = await api.fetchApi("/prompt_blocks/refresh", { method: "POST" });
+    const resp = await fetchApiCompat("/prompt_blocks/refresh", { method: "POST" });
     if (!resp.ok) return { ok: false };
     return await resp.json();
   } catch {
@@ -572,7 +596,7 @@ async function runLocalTranslate(node, items, direction, shouldCancel) {
   }, TRANSLATE_TOTAL_TIMEOUT_MS);
 
   try {
-    const resp = await api.fetchApi("/prompt", {
+    const resp = await fetchApiCompat("/prompt", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -904,6 +928,9 @@ app.registerExtension({
         if (Array.isArray(message.draft) && message.draft.length > 0) {
           const draft = message.draft[0] == null ? "" : String(message.draft[0]);
           this._pbEditor.setDraft(draft);
+        }
+        if (Array.isArray(message.used) && message.used.length > 0) {
+          this._pbEditor.setOutputPreview?.(String(message.used[0] ?? ""));
         }
       }
       return ret;

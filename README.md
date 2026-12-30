@@ -2,7 +2,7 @@
 
 面向 ComfyUI 的中英对照可视化提示词编辑节点：把长串英文提示词拆成一块块积木，直观查看中文对照、调权重、拖动排序、用中文直接加词。
 
-![提示词积木界面](https://raw.githubusercontent.com/MagnusLunar/ComfyUI-PromptBlocks/main/docs/screenshot.png)
+![提示词积木界面](https://raw.githubusercontent.com/lin-414/ComfyUI-PromptBlocks/main/docs/screenshot.png)
 
 ## 能做什么
 
@@ -20,10 +20,10 @@
 
 无需安装任何额外依赖，下载后重启 ComfyUI 即可使用：
 
-- **方法一（ComfyUI Manager）**：打开 Manager，选择“通过 Git 地址安装”（Install via Git URL），粘贴 `https://github.com/MagnusLunar/ComfyUI-PromptBlocks`。
+- **方法一（ComfyUI Manager）**：打开 Manager，选择“通过 Git 地址安装”（Install via Git URL），粘贴 `https://github.com/lin-414/ComfyUI-PromptBlocks`。
 - **方法二（Git 克隆）**：在 `ComfyUI/custom_nodes/` 目录下执行：
   ```bash
-  git clone https://github.com/MagnusLunar/ComfyUI-PromptBlocks
+  git clone https://github.com/lin-414/ComfyUI-PromptBlocks
   ```
 - **方法三（手动下载）**：在仓库页面点 Code → Download ZIP，解压到 `ComfyUI/custom_nodes/` 下，把文件夹名 `ComfyUI-PromptBlocks-main` 改成 `ComfyUI-PromptBlocks`。
 

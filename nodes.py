@@ -27,6 +27,10 @@ except ImportError:
 logger = logging.getLogger("ComfyUI-PromptBlocks")
 
 TRANSLATE_BATCH_SIZE = 20
+MAX_LOOKUP_TEXTS = 512
+MAX_LOOKUP_TEXT_LEN = 2000
+MAX_QUERY_LEN = 200
+MAX_RENAME_LEN = 500
 
 # 区分 optional lazy 输入“未接线”（_MISSING）与“已接线但尚未求值”（None）
 _MISSING = object()
@@ -46,6 +50,20 @@ def _is_interrupt_exception(exc: BaseException) -> bool:
     return type(exc).__name__ == "InterruptProcessingException"
 
 
+def _clean_text_list(value: Any, max_items: int = MAX_LOOKUP_TEXTS) -> List[str]:
+    """清洗 HTTP 传入的字符串列表，限制数量与单条长度，避免大请求阻塞事件循环。"""
+    if not isinstance(value, list):
+        return []
+    out: List[str] = []
+    for item in value[:max_items]:
+        if not isinstance(item, str):
+            continue
+        text = item[:MAX_LOOKUP_TEXT_LEN].strip()
+        if text:
+            out.append(text)
+    return out
+
+
 def _clean_zh2en_value(val: str, is_sentence: bool, weighted: bool) -> str:
     """清理中译英结果：标签去两端句号、句子保留句号；带权重块去掉 () 和 :。"""
     s = (val or "").strip()
@@ -59,38 +77,52 @@ def _clean_zh2en_value(val: str, is_sentence: bool, weighted: bool) -> str:
     return s
 
 
-def _parse_state_and_zh_blocks(state: Any) -> Tuple[Optional[str], List[Dict[str, Any]], bool]:
-    """解析主节点 state，返回 (out_str, 未停用且含中文的块元数据列表, clean_enabled)。
+def _parse_state_and_zh_blocks(
+    state: Any,
+) -> Tuple[Optional[str], List[Dict[str, Any]], bool, List[Dict[str, Any]]]:
+    """解析主节点 state，返回 (out_str, 未停用且含中文的块元数据, clean_enabled, 全部块)。
 
     防呆规则：只有 state 为合法 JSON 对象、存在 dict 类型 opts、且 opts["clean"] 严格等于布尔 False 时
     才视为关闭自动整理；空串、解析失败、无 opts 或非布尔 false 一律当开启（True）。
     """
     if not isinstance(state, str) or not state.strip():
-        return None, [], True
+        return None, [], True, []
     try:
         parsed = json.loads(state)
     except Exception:
-        return None, [], True
+        return None, [], True, []
     if not isinstance(parsed, dict):
-        return None, [], True
+        return None, [], True, []
 
     opts = parsed.get("opts")
     clean_enabled = not (isinstance(opts, dict) and opts.get("clean") is False)
 
     if not isinstance(parsed.get("out"), str):
-        return None, [], clean_enabled
+        return None, [], clean_enabled, []
 
     out_str = parsed["out"]
     raw_blocks = parsed.get("blocks")
     zh_blocks: List[Dict[str, Any]] = []
+    all_blocks: List[Dict[str, Any]] = []
     if isinstance(raw_blocks, list):
         for blk in raw_blocks:
-            if not isinstance(blk, dict) or blk.get("off"):
+            if not isinstance(blk, dict):
                 continue
             en_val = str(blk.get("en") or "").strip()
-            if not en_val or not pb_parse.has_chinese(en_val):
+            if not en_val:
                 continue
             w = pb_parse.round_weight(blk.get("w", 1))
+            is_off = bool(blk.get("off"))
+            all_blocks.append(
+                {
+                    "kind": "sentence" if blk.get("kind") == "sentence" else "tag",
+                    "en": en_val,
+                    "w": w,
+                    "off": is_off,
+                }
+            )
+            if is_off or not pb_parse.has_chinese(en_val):
+                continue
             zh_blocks.append(
                 {
                     "en": en_val,
@@ -98,7 +130,7 @@ def _parse_state_and_zh_blocks(state: Any) -> Tuple[Optional[str], List[Dict[str
                     "weighted": w != 1,
                 }
             )
-    return out_str, zh_blocks, clean_enabled
+    return out_str, zh_blocks, clean_enabled, all_blocks
 
 
 def _parse_state_meta(state: Any) -> Tuple[Optional[str], bool]:
@@ -147,10 +179,11 @@ def _aggregate_zh_meta(zh_blocks: Sequence[Dict[str, Any]]) -> Dict[str, Dict[st
     return meta
 
 
-def _collect_en_blocks(text: Any) -> List[str]:
+def _collect_en_blocks(text: Any, blocks: Optional[List[Dict[str, Any]]] = None) -> List[str]:
     """解析提示词文本，收集不含中文的块原始 en（去重保序，保留句中权重括号）。"""
-    draft = "" if text is None else str(text)
-    blocks = pb_parse.parse(draft)
+    if blocks is None:
+        draft = "" if text is None else str(text)
+        blocks = pb_parse.parse(draft)
     unique_ens: List[str] = []
     seen = set()
     for blk in blocks:
@@ -162,10 +195,11 @@ def _collect_en_blocks(text: Any) -> List[str]:
     return unique_ens
 
 
-def _collect_tag_blocks(text: Any) -> List[str]:
+def _collect_tag_blocks(text: Any, blocks: Optional[List[Dict[str, Any]]] = None) -> List[str]:
     """解析提示词文本，仅收集 kind=='tag' 且不含中文的块原始 en（去重保序）。"""
-    draft = "" if text is None else str(text)
-    blocks = pb_parse.parse(draft)
+    if blocks is None:
+        draft = "" if text is None else str(text)
+        blocks = pb_parse.parse(draft)
     unique_ens: List[str] = []
     seen = set()
     for blk in blocks:
@@ -212,7 +246,7 @@ class PromptBlocks:
         if clip is not None:
             return []
         try:
-            out_str, zh_blocks, _ = _parse_state_and_zh_blocks(state)
+            out_str, zh_blocks, _, _ = _parse_state_and_zh_blocks(state)
             if out_str is None or not zh_blocks:
                 return []
             draft = "" if text is None else str(text)
@@ -239,7 +273,7 @@ class PromptBlocks:
         cache: Optional[core.TranslationCache] = None,
     ) -> Dict[str, Any]:
         draft = "" if text is None else str(text)
-        out_str, zh_blocks, clean_enabled = _parse_state_and_zh_blocks(state)
+        out_str, zh_blocks, clean_enabled, all_blocks = _parse_state_and_zh_blocks(state)
 
         def _run_draft(reloaded: bool = False) -> Dict[str, Any]:
             used = draft
@@ -319,9 +353,31 @@ class PromptBlocks:
                 if final_en:
                     translated_map[orig_zh] = final_en
 
-            # 长的先替换，避免短词误切包含它的长词（权重括号保留）
-            for orig_zh in sorted(translated_map.keys(), key=len, reverse=True):
-                used = used.replace(orig_zh, translated_map[orig_zh])
+            # 按块重建，而不是对整段 out 做 replace：
+            # - 句子末尾的 .!? 可能被前端移到权重括号外，直接 replace 会匹配不到；
+            # - 短词（如“红色”）可能误替换长词（如“红色连衣裙”）内部；
+            # - 带权重句子的译文若以句号结尾，直接替换会生成 (句子.:1.2)，Krea2 权重失效。
+            if translated_map:
+                if all_blocks:
+                    rebuilt: List[Dict[str, Any]] = []
+                    for blk in all_blocks:
+                        nb = dict(blk)
+                        if not nb.get("off"):
+                            orig = str(nb.get("en") or "").strip()
+                            if orig in translated_map:
+                                nb["en"] = translated_map[orig]
+                        rebuilt.append(nb)
+                    try:
+                        used = pb_parse.serialize(rebuilt, clean=clean_enabled)
+                    except Exception as exc:
+                        if _is_interrupt_exception(exc):
+                            raise
+                        logger.warning("PromptBlocks rebuild failed, fallback to string replace: %s", exc)
+                        for orig_zh in sorted(translated_map.keys(), key=len, reverse=True):
+                            used = used.replace(orig_zh, translated_map[orig_zh])
+                else:
+                    for orig_zh in sorted(translated_map.keys(), key=len, reverse=True):
+                        used = used.replace(orig_zh, translated_map[orig_zh])
         except Exception as exc:
             if _is_interrupt_exception(exc):
                 raise
@@ -377,10 +433,11 @@ class PromptBlocksAnnotate:
             td = tag_dict if tag_dict is not None else core.get_default_dict()
             tc = cache if cache is not None else core.get_default_cache()
             tb = cat_table if cat_table is not None else categorize.get_default_table()
-            for en in _collect_en_blocks(text):
+            blocks = pb_parse.parse("" if text is None else str(text))
+            for en in _collect_en_blocks(text, blocks):
                 if not core.lookup_one_en(en, tag_dict=td, cache=tc):
                     return ["clip"]
-            for en in _collect_tag_blocks(text):
+            for en in _collect_tag_blocks(text, blocks):
                 if not core.lookup_cat_one(en, table=tb, cache=tc):
                     return ["clip"]
             return []
@@ -406,7 +463,8 @@ class PromptBlocksAnnotate:
         try:
             td = tag_dict if tag_dict is not None else core.get_default_dict()
             tc = cache if cache is not None else core.get_default_cache()
-            unique_ens = _collect_en_blocks(text)
+            blocks = pb_parse.parse("" if text is None else str(text))
+            unique_ens = _collect_en_blocks(text, blocks)
 
             missing: List[str] = []
             for en in unique_ens:
@@ -436,7 +494,7 @@ class PromptBlocksAnnotate:
             tb = cat_table if cat_table is not None else categorize.get_default_table()
             if tc is None:
                 tc = cache if cache is not None else core.get_default_cache()
-            tag_ens = _collect_tag_blocks(text)
+            tag_ens = _collect_tag_blocks(text, blocks)
             cat_missing: List[str] = []
             for en in tag_ens:
                 hit = core.lookup_cat_one(en, table=tb, cache=tc)
@@ -748,11 +806,12 @@ def register_routes() -> bool:
                 body = await request.json()
             except Exception:
                 body = {}
-            texts = body.get("texts") if isinstance(body, dict) else []
-            if not isinstance(texts, list):
-                texts = []
-            translations = core.lookup(texts)
-            categories = core.lookup_cat(texts)
+            texts = _clean_text_list(body.get("texts") if isinstance(body, dict) else [])
+
+            def _lookup_both() -> Any:
+                return core.lookup(texts), core.lookup_cat(texts)
+
+            translations, categories = await asyncio.to_thread(_lookup_both)
             return web.json_response({"translations": translations, "categories": categories})
 
         @routes.post("/prompt_blocks/lookup_zh")
@@ -761,10 +820,8 @@ def register_routes() -> bool:
                 body = await request.json()
             except Exception:
                 body = {}
-            texts = body.get("texts") if isinstance(body, dict) else []
-            if not isinstance(texts, list):
-                texts = []
-            translations = core.lookup_zh(texts)
+            texts = _clean_text_list(body.get("texts") if isinstance(body, dict) else [])
+            translations = await asyncio.to_thread(core.lookup_zh, texts)
             return web.json_response({"translations": translations})
 
         @routes.post("/prompt_blocks/rename")
@@ -775,9 +832,12 @@ def register_routes() -> bool:
                 body = {}
             en = body.get("en", "") if isinstance(body, dict) else ""
             zh = body.get("zh", "") if isinstance(body, dict) else ""
-            if not isinstance(en, str) or not en.strip():
+            if not isinstance(en, str) or not en.strip() or len(en) > MAX_RENAME_LEN:
                 return web.json_response({"ok": False, "en": "", "zh": ""}, status=400)
-            resolved = core.rename_en(en, zh if isinstance(zh, str) else "")
+            if not isinstance(zh, str):
+                zh = ""
+            zh = zh[:MAX_RENAME_LEN]
+            resolved = await asyncio.to_thread(core.rename_en, en, zh)
             return web.json_response({"ok": True, "en": en.strip(), "zh": resolved})
 
         @routes.post("/prompt_blocks/set_cat")
@@ -788,30 +848,30 @@ def register_routes() -> bool:
                 body = {}
             en = body.get("en", "") if isinstance(body, dict) else ""
             cat = body.get("cat", "") if isinstance(body, dict) else ""
-            if not isinstance(en, str) or not en.strip():
+            if not isinstance(en, str) or not en.strip() or len(en) > MAX_RENAME_LEN:
                 return web.json_response({"ok": False, "en": "", "cat": ""}, status=400)
             if not isinstance(cat, str):
                 return web.json_response({"ok": False, "en": en.strip(), "cat": ""}, status=400)
             cat_clean = cat.strip()
             if cat_clean and cat_clean not in categorize.CATEGORIES:
                 return web.json_response({"ok": False, "en": en.strip(), "cat": ""}, status=400)
-            resolved = core.set_cat(en, cat_clean)
+            resolved = await asyncio.to_thread(core.set_cat, en, cat_clean)
             return web.json_response({"ok": True, "en": en.strip(), "cat": resolved})
 
         @routes.get("/prompt_blocks/search")
         async def _pb_search(request: Any) -> Any:
-            q = request.rel_url.query.get("q", "")
+            q = request.rel_url.query.get("q", "")[:MAX_QUERY_LEN]
             raw_limit = request.rel_url.query.get("limit", "20")
             try:
                 limit = max(1, min(100, int(raw_limit)))
             except ValueError:
                 limit = 20
-            items = core.search_zh(q, limit=limit)
+            items = await asyncio.to_thread(core.search_zh, q, limit)
             return web.json_response({"items": items})
 
         @routes.get("/prompt_blocks/browse")
         async def _pb_browse(request: Any) -> Any:
-            q = request.rel_url.query.get("q", "")
+            q = request.rel_url.query.get("q", "")[:MAX_QUERY_LEN]
             cat = request.rel_url.query.get("cat", "")
             scope = request.rel_url.query.get("scope", "common")
             raw_offset = request.rel_url.query.get("offset", "0")
@@ -850,7 +910,8 @@ def register_routes() -> bool:
 
         _ROUTES_REGISTERED = True
 
-        # 后台预建词库浏览索引，避免第一次点击“词库”时等待约 3 秒。
+        # 后台预建词库浏览索引，避免第一次点击“词库”时等待；延后 3 秒，
+        # 不和 ComfyUI 自身启动阶段的节点加载争抢 CPU。
         try:
             import threading
 
@@ -860,7 +921,9 @@ def register_routes() -> bool:
                 except Exception:
                     pass
 
-            threading.Thread(target=_pb_prewarm_browse, name="prompt-blocks-browse-prewarm", daemon=True).start()
+            timer = threading.Timer(3.0, _pb_prewarm_browse)
+            timer.daemon = True
+            timer.start()
         except Exception:
             pass
         return True

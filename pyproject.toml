@@ -1,14 +1,14 @@
 [project]
 name = "prompt-blocks"
 description = "提示词积木：中英对照的可视化提示词编辑节点（Prompt Blocks: visual bilingual prompt editor for ComfyUI）"
-version = "1.0.0"
+version = "1.1.0"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
 classifiers = ["Operating System :: OS Independent"]
 dependencies = []
 
 [project.urls]
-Repository = "https://github.com/MagnusLunar/ComfyUI-PromptBlocks"
+Repository = "https://github.com/lin-414/ComfyUI-PromptBlocks"
 
 [tool.comfy]
 PublisherId = ""

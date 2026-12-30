@@ -4601,10 +4601,13 @@ export function createEditor(root, opts = {}) {
         const res = await lookupZhFn(uniqueZh);
         if (destroyed || gen !== draftGen) return;
         const cachedMap = res && res.translations ? res.translations : res || {};
+        const snapshots = addedBlocks.map((b) => ({ id: b.id, en: b.en }));
         let changed = false;
-        for (const blk of addedBlocks) {
-          if (!state.blocks.includes(blk) || blk.zh) continue;
-          const origZh = blk.en;
+        for (const snap of snapshots) {
+          const blk = findBlock(snap.id);
+          // 查询期间用户可能已删除或改写该块，此时丢弃旧词条的译文。
+          if (!blk || blk.en !== snap.en || blk.zh) continue;
+          const origZh = snap.en;
           const hit = hasOwn(cachedMap, origZh) ? cachedMap[origZh] : hasOwn(cachedMap, origZh.trim()) ? cachedMap[origZh.trim()] : "";
           if (hit) {
             applyZh2EnToBlock(blk, origZh, hit);
@@ -4860,7 +4863,8 @@ export function createEditor(root, opts = {}) {
     if (!saved || typeof saved !== "object") return;
     draftGen++;
     pendingTranslated = null;
-    state.dirty = Boolean(saved.dirty);
+    // 锁定状态下即使没有手动改动，也要把 blocks 视为权威状态，避免重载后被上游覆盖。
+    state.dirty = Boolean(saved.dirty) || Boolean(saved.lock || saved.opts?.lock);
     state.clean = saved.clean === false || saved.opts?.clean === false ? false : true;
     state.lock = Boolean(saved.lock || saved.opts?.lock);
     updateCleanButton();
@@ -4869,8 +4873,10 @@ export function createEditor(root, opts = {}) {
     state.pendingDraft = null;
     state.prevGroup = null;
     const draftInfo = !state.dirty && state.draft ? analyzeCleanup(state.draft, { clean: state.clean }) : null;
-    if (Array.isArray(saved.blocks) && saved.blocks.length > 0) {
-      // 重新编号：页面刷新后编号计数从头开始，沿用旧编号会和新块撞号
+    if (Array.isArray(saved.blocks)) {
+      // 空数组也是权威状态：用户可能主动清空了全部积木。
+      // 不能因为 length === 0 就回退到 state.draft，否则刷新后清空会丢失。
+      // 重新编号：页面刷新后编号计数从头开始，沿用旧编号会和新块撞号。
       state.blocks = cloneBlocks(saved.blocks.map((b) => ({ ...b, id: "" })));
     } else if (typeof saved.out === "string" && saved.out) {
       state.blocks = parse(saved.out, { clean: state.clean });
@@ -4907,6 +4913,14 @@ export function createEditor(root, opts = {}) {
     };
   }
 
+  /** 展示后端实际送进采样器的 used 文本（未修改时也能看到自动翻译后的英文）。 */
+  function setOutputPreview(text) {
+    if (destroyed) return;
+    const s = text == null ? "" : String(text);
+    state.out = s;
+    if (document.activeElement !== outTextarea) outTextarea.value = s;
+  }
+
   function destroy() {
     destroyed = true;
     pendingTranslated = null;
@@ -4929,9 +4943,12 @@ export function createEditor(root, opts = {}) {
     if (clearConfirmTimer) clearTimeout(clearConfirmTimer);
     document.removeEventListener("pointerdown", onDocPointerDownFocus, true);
     document.removeEventListener("mouseup", onDocMouseUp);
-    document.removeEventListener("pointermove", onDocPointerMove);
-    document.removeEventListener("pointerup", onDocPointerUp);
+    // 注册在 window 的捕获阶段，必须用同一个 target + capture 解绑。
+    window.removeEventListener("pointermove", onDocPointerMove, true);
+    window.removeEventListener("pointerup", onDocPointerUp, true);
     document.removeEventListener("pointerdown", onDocPointerDownRename, true);
+    dragState = null;
+    selectingInSentence = false;
   }
 
   // 初始渲染
@@ -4946,6 +4963,7 @@ export function createEditor(root, opts = {}) {
     applyAnnotations,
     applyCategories,
     applyTranslated,
+    setOutputPreview,
     renderCleanupInfo,
     destroy,
   };

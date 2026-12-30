@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 PKG_DIR = Path(__file__).resolve().parent.parent
 if str(PKG_DIR) not in sys.path:
@@ -302,6 +303,15 @@ class TestTranslationCache(unittest.TestCase):
         c.update("en2zh", {"abc": "测试"})
         self.assertEqual(c.get("en2zh", "abc"), "测试")
 
+    def test_read_error_keeps_loaded_cache(self):
+        c = core.TranslationCache(self.cache_path)
+        c.update("en2zh", {"alpha": "阿尔法"})
+        c._last_stat_check = 0.0
+        c._mtime = None
+        with mock.patch.object(Path, "read_text", side_effect=OSError("busy")):
+            # 读取失败不应清空已经载入内存的缓存。
+            self.assertEqual(c.get("en2zh", "alpha"), "阿尔法")
+
 
 class TestPromptAndParsing(unittest.TestCase):
     def test_build_translate_prompt(self):
@@ -474,7 +484,8 @@ class TestNodesOffline(unittest.TestCase):
         self.assertNotIn("长发", fake_clip.calls[0]["text"])
         self.assertNotIn("已停用中文", fake_clip.calls[0]["text"])
 
-        expected_out = "1girl, scarf, (red scarf woolsoft:1.3), long hair, She smiles in the rain."
+        # 与前端 serialize 保持一致：taglike 标签接句子时用 ". " 分隔。
+        expected_out = "1girl, scarf, (red scarf woolsoft:1.3), long hair. She smiles in the rain."
         self.assertEqual(res["result"], (expected_out,))
         self.assertEqual(res["ui"]["used"], [expected_out])
 
@@ -490,6 +501,55 @@ class TestNodesOffline(unittest.TestCase):
             node.check_lazy_status("1girl", state_str, clip=None, tag_dict=self.td, cache=self.cache),
             [],
         )
+
+    def test_serialize_weighted_sentence_terminal_outside(self):
+        self.assertEqual(
+            pb_parse.serialize([{"kind": "sentence", "en": "A warm room.", "w": 1.2}]),
+            "(A warm room:1.2).",
+        )
+        self.assertEqual(
+            pb_parse.serialize([{"kind": "sentence", "en": "A warm room!", "w": 1.2}]),
+            "(A warm room:1.2)!",
+        )
+
+    def test_prompt_blocks_zh2en_weighted_sentence_rebuild(self):
+        node = nodes.PromptBlocks()
+        blocks = [
+            {"kind": "sentence", "en": "她站在雨中微笑.", "w": 1.2, "off": False},
+            {"kind": "sentence", "en": "她站在雨中微笑。", "w": 1.2, "off": False},
+        ]
+        state_str = json.dumps(
+            {
+                "v": 1,
+                "dirty": True,
+                "blocks": blocks,
+                "out": pb_parse.serialize(blocks),
+            },
+            ensure_ascii=False,
+        )
+        fake_clip = FakeClip(["1. She smiles in the rain.\n2. She smiles in the rain."])
+        res = node.run(text="draft", state=state_str, clip=fake_clip, tag_dict=self.td, cache=self.cache)
+        expected = "(She smiles in the rain:1.2). (She smiles in the rain:1.2)."
+        self.assertEqual(res["result"], (expected,))
+
+    def test_prompt_blocks_zh2en_substring_blocks_are_not_corrupted(self):
+        node = nodes.PromptBlocks()
+        blocks = [
+            {"kind": "tag", "en": "红色", "w": 1, "off": False},
+            {"kind": "tag", "en": "红色连衣裙", "w": 1, "off": False},
+        ]
+        self.cache.update("zh2en", {"红色": "red"})
+        state_str = json.dumps(
+            {
+                "v": 1,
+                "dirty": True,
+                "blocks": blocks,
+                "out": pb_parse.serialize(blocks),
+            },
+            ensure_ascii=False,
+        )
+        res = node.run(text="draft", state=state_str, tag_dict=self.td, cache=self.cache)
+        self.assertEqual(res["result"], ("red, 红色连衣裙",))
 
     def test_prompt_blocks_zh2en_failure_keeps_chinese_and_interrupt_raises(self):
         node = nodes.PromptBlocks()

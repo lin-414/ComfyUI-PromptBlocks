@@ -994,11 +994,16 @@ def serialize(blocks: Sequence[Dict[str, Any]], clean: bool = True) -> str:
         weight_ok = w != 1 and can_weight(en)[0]
 
         if do_clean and kind == "sentence":
-            has_end = bool(ENDS_WITH_TERMINAL_RE.search(en))
+            # 句末标点必须放在权重括号外：否则 Krea2PromptWeight 会匹配到
+            # "(句子.:1.2)" 这种带句点的 phrase，实际出图时整句权重失效。
+            end_match = ENDS_WITH_TERMINAL_RE.search(en)
+            core_en = en[:-1] if end_match else en
             if weight_ok:
-                formatted = f"({en}:{format_weight(w)})" + ("" if has_end else ".")
+                formatted = f"({core_en}:{format_weight(w)})" + (
+                    end_match.group(0) if end_match else "."
+                )
             else:
-                formatted = en if has_end else en + "."
+                formatted = en if end_match else en + "."
         else:
             formatted = f"({en}:{format_weight(w)})" if weight_ok else en
 

@@ -321,6 +321,7 @@ class TranslationCache:
         self._lock = threading.RLock()
         self._loaded = False
         self._mtime: Optional[float] = None
+        self._last_stat_check = 0.0
         self._data: Dict[str, Dict[str, str]] = {
             "en2zh": {},
             "zh2en": {},
@@ -338,12 +339,25 @@ class TranslationCache:
                 self._resolved_path = resolve_cache_path()
             return self._resolved_path
 
-    def _load_if_needed(self) -> None:
+    def _backup_corrupt_file(self) -> None:
+        """把无法解析的缓存文件另存一份，避免下一次保存直接把原文件覆盖掉。"""
         try:
-            st = self.path.stat()
-            disk_mtime: Optional[float] = st.st_mtime
-        except FileNotFoundError:
-            disk_mtime = None
+            backup = self.path.parent / f"{self.path.name}.corrupt.{int(time.time())}"
+            shutil.copy2(self.path, backup)
+            _log.warning("PromptBlocks: 缓存文件损坏，已备份到 %s", backup)
+        except Exception as exc:
+            _log.warning("PromptBlocks: 缓存文件损坏且备份失败：%s", exc)
+
+    def _load_if_needed(self) -> None:
+        # get() 在词库全量分类时会调用几十万次；每次 stat 文件会明显拖慢索引构建。
+        # 100ms 的去重窗口足够覆盖同一批查询，同时仍能发现外部修改。
+        now = time.monotonic()
+        if self._loaded and now - self._last_stat_check < 0.1:
+            return
+        self._last_stat_check = now
+
+        try:
+            disk_mtime: Optional[float] = self.path.stat().st_mtime
         except OSError:
             disk_mtime = None
 
@@ -355,47 +369,54 @@ class TranslationCache:
         names: Dict[str, str] = {}
         cat: Dict[str, str] = {}
         cat_user: Dict[str, str] = {}
+        obj: Any = {}
         if disk_mtime is not None:
             try:
                 raw = self.path.read_text(encoding="utf-8")
-                obj = json.loads(raw)
-                if isinstance(obj, dict):
-                    if isinstance(obj.get("en2zh"), dict):
-                        en2zh = {
-                            str(k): str(v)
-                            for k, v in obj["en2zh"].items()
-                            if isinstance(k, str) and isinstance(v, str) and v.strip()
-                        }
-                    if isinstance(obj.get("zh2en"), dict):
-                        zh2en = {
-                            str(k): str(v)
-                            for k, v in obj["zh2en"].items()
-                            if isinstance(k, str) and isinstance(v, str) and v.strip()
-                        }
-                    if isinstance(obj.get("names"), dict):
-                        names = {
-                            str(k): str(v)
-                            for k, v in obj["names"].items()
-                            if isinstance(k, str) and isinstance(v, str) and v.strip()
-                        }
-                    if isinstance(obj.get("cat"), dict):
-                        cat = {
-                            str(k): str(v)
-                            for k, v in obj["cat"].items()
-                            if isinstance(k, str) and isinstance(v, str) and v in categorize.CATEGORIES
-                        }
-                    if isinstance(obj.get("cat_user"), dict):
-                        cat_user = {
-                            str(k): str(v)
-                            for k, v in obj["cat_user"].items()
-                            if isinstance(k, str) and isinstance(v, str) and v in categorize.CATEGORIES
-                        }
-            except Exception:
-                en2zh = {}
-                zh2en = {}
-                names = {}
-                cat = {}
-                cat_user = {}
+            except OSError as exc:
+                _log.warning("PromptBlocks: 读取缓存失败，保留内存中的缓存：%s", exc)
+                if self._loaded:
+                    return
+                raw = ""
+            if raw.strip():
+                try:
+                    obj = json.loads(raw)
+                except json.JSONDecodeError as exc:
+                    _log.warning("PromptBlocks: 缓存 JSON 解析失败：%s", exc)
+                    self._backup_corrupt_file()
+                    obj = {}
+
+        if isinstance(obj, dict):
+            if isinstance(obj.get("en2zh"), dict):
+                en2zh = {
+                    str(k): str(v)
+                    for k, v in obj["en2zh"].items()
+                    if isinstance(k, str) and isinstance(v, str) and v.strip()
+                }
+            if isinstance(obj.get("zh2en"), dict):
+                zh2en = {
+                    str(k): str(v)
+                    for k, v in obj["zh2en"].items()
+                    if isinstance(k, str) and isinstance(v, str) and v.strip()
+                }
+            if isinstance(obj.get("names"), dict):
+                names = {
+                    str(k): str(v)
+                    for k, v in obj["names"].items()
+                    if isinstance(k, str) and isinstance(v, str) and v.strip()
+                }
+            if isinstance(obj.get("cat"), dict):
+                cat = {
+                    str(k): str(v)
+                    for k, v in obj["cat"].items()
+                    if isinstance(k, str) and isinstance(v, str) and v in categorize.CATEGORIES
+                }
+            if isinstance(obj.get("cat_user"), dict):
+                cat_user = {
+                    str(k): str(v)
+                    for k, v in obj["cat_user"].items()
+                    if isinstance(k, str) and isinstance(v, str) and v in categorize.CATEGORIES
+                }
 
         self._data = {
             "en2zh": en2zh,
@@ -446,6 +467,7 @@ class TranslationCache:
                 self._mtime = self.path.stat().st_mtime
             except OSError:
                 self._mtime = None
+            self._last_stat_check = time.monotonic()
         finally:
             if tmp_path.exists():
                 try:
